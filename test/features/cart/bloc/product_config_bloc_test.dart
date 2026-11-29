@@ -278,6 +278,26 @@ void main() {
     );
 
     blocTest<ProductConfigBloc, ProductConfigState>(
+      // Regression: slots arriving after real network latency used to be
+      // dropped (the handler had already returned, so emit.isDone), leaving
+      // no slot row and Add to Cart permanently disabled for Daily.
+      'slots that arrive after network latency still land and unblock confirm',
+      setUp: () => registrationRepository.slotsDelay = const Duration(milliseconds: 50),
+      build: build,
+      act: (bloc) async {
+        bloc.add(const ProductConfigStarted(_product));
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        bloc.add(const FrequencyChanged(Frequency.daily));
+      },
+      wait: const Duration(milliseconds: 100),
+      verify: (bloc) {
+        expect(bloc.state.slotsStatus, SlotsStatus.loaded);
+        expect(bloc.state.slotId, 'morning-6-8');
+        expect(bloc.state.slotGateBlocks, isFalse);
+      },
+    );
+
+    blocTest<ProductConfigBloc, ProductConfigState>(
       // Regression for the review-fixed RegistrationBloc-sourced gap: a
       // returning user with no in-session registration draft must still
       // reach a working (if empty) state, not a crash — see

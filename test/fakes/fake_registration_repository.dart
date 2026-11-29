@@ -21,6 +21,10 @@ class FakeRegistrationRepository implements RegistrationRepository {
 
   RegistrationDraft? lastRegistered;
 
+  /// Simulates network latency on getDeliverySlots, so results land after
+  /// the calling bloc handler would have returned if it didn't await them.
+  Duration slotsDelay = Duration.zero;
+
   @override
   Future<ServiceabilityResult> checkServiceability({
     required String pincode,
@@ -34,6 +38,7 @@ class FakeRegistrationRepository implements RegistrationRepository {
 
   @override
   Future<List<DeliverySlot>> getDeliverySlots(String zoneId) async {
+    if (slotsDelay > Duration.zero) await Future<void>.delayed(slotsDelay);
     if (slotsException != null) throw slotsException!;
     return slots;
   }

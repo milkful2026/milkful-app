@@ -90,7 +90,7 @@ class ProductConfigBloc extends Bloc<ProductConfigEvent, ProductConfigState> {
 
     add(const QuoteRequested());
     if (state.frequency.isSubscription) {
-      unawaited(_checkWalletBalance(emit));
+      await _checkWalletBalance(emit);
     }
   }
 
@@ -127,10 +127,10 @@ class ProductConfigBloc extends Bloc<ProductConfigEvent, ProductConfigState> {
   /// Now stays disabled via [ProductConfigState.slotGateBlocks], the same
   /// fail-closed posture MA-133 §11 specifies for an empty response too.
   ///
-  /// Called via `unawaited(...)` from `_onFrequencyChanged` and
-  /// `_onRetryRequested`, both of which may complete (marking [emit] done)
-  /// before this finishes — see [_checkWalletBalance]'s doc comment on why
-  /// every emit below checks `emit.isDone` first.
+  /// Awaited by `_onFrequencyChanged` and `_onRetryRequested`; a
+  /// restartable() supersede can still mark [emit] done mid-flight — see
+  /// [_checkWalletBalance]'s doc comment on why every emit below checks
+  /// `emit.isDone` first.
   Future<void> _fetchSlots(Emitter<ProductConfigState> emit) async {
     final zoneId = _zoneId;
     if (zoneId == null) {
@@ -197,8 +197,12 @@ class ProductConfigBloc extends Bloc<ProductConfigEvent, ProductConfigState> {
     );
     add(const QuoteRequested());
     if (event.frequency.isSubscription) {
-      unawaited(_checkWalletBalance(emit));
-      unawaited(_fetchSlots(emit));
+      // Awaited, not unawaited: once this handler returns its [emit] is
+      // done and every late result would be silently dropped (on a real
+      // network the slot row then never renders and Add to Cart stays
+      // disabled). restartable() still cancels a superseded run — its
+      // emit goes done, so its stale results are dropped as intended.
+      await Future.wait([_checkWalletBalance(emit), _fetchSlots(emit)]);
     }
   }
 
@@ -268,17 +272,16 @@ class ProductConfigBloc extends Bloc<ProductConfigEvent, ProductConfigState> {
     await _resolveDeliveryState();
     add(const QuoteRequested());
     if (state.frequency.isSubscription) {
-      unawaited(_checkWalletBalance(emit));
-      unawaited(_fetchSlots(emit));
+      // Awaited for the same reason as in _onFrequencyChanged.
+      await Future.wait([_checkWalletBalance(emit), _fetchSlots(emit)]);
     }
   }
 
-  /// Called via `unawaited(...)` from three handlers (`_onStarted`,
-  /// `_onFrequencyChanged`, `_onRetryRequested`) so the wallet check runs
-  /// concurrently rather than blocking the handler's own completion — which
-  /// means the owning handler can complete (marking its [emit] done) before
-  /// this finishes. Every emit below must check `emit.isDone` first, per
-  /// bloc's own guidance for detached async work sharing an [Emitter].
+  /// Awaited by its three callers (`_onStarted`, `_onFrequencyChanged`,
+  /// `_onRetryRequested`) — an un-awaited call would have its result
+  /// dropped once the handler returns. A restartable() supersede can still
+  /// mark [emit] done mid-flight, so every emit below checks `emit.isDone`
+  /// first, per bloc's own guidance.
   Future<void> _checkWalletBalance(Emitter<ProductConfigState> emit) async {
     try {
       final balance = await _walletBalanceRepository.getBalance();
