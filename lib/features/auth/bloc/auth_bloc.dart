@@ -274,13 +274,16 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
   /// Dispatched right after registration finishes — the only way this
   /// bloc's own `name`/`accountType` catch up on the fresh-signup path,
   /// since `_onOtpVerifyRequested` deliberately skips the profile lookup
-  /// (the profile doesn't exist yet at that point). A no-op unless already
-  /// authenticated.
+  /// (the profile doesn't exist yet at that point). Also the way out of
+  /// [AuthNeedsRegistration] (login/session-bootstrap for a number with no
+  /// profile yet): once registration finishes, this flips it to
+  /// [AuthAuthenticated] — otherwise the router keeps bouncing `/home`
+  /// back to `/address` forever. A no-op in any other state.
   Future<void> _onProfileRefreshRequested(
     ProfileRefreshRequested event,
     Emitter<AuthState> emit,
   ) async {
-    if (state is! AuthAuthenticated) return;
+    if (state is! AuthAuthenticated && state is! AuthNeedsRegistration) return;
     try {
       final profile = await _resolveProfile();
       emit(AuthAuthenticated(accountType: profile.accountType, name: profile.name));

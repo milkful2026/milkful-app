@@ -6,6 +6,9 @@ import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
+import '../../auth/bloc/auth_bloc.dart';
+import '../../auth/bloc/auth_event.dart';
+import '../../auth/bloc/auth_state.dart';
 import '../bloc/registration_bloc.dart';
 import '../bloc/registration_event.dart';
 import '../bloc/registration_state.dart';
@@ -237,6 +240,25 @@ class _AddressScreenState extends State<AddressScreen> {
           // steps), so Home is where that plays out.
           if (state.phase == RegistrationPhase.submitting) {
             context.go('/home');
+          }
+          // Login/session-bootstrap path (AuthNeedsRegistration): the router
+          // bounced the go('/home') above straight back here, so Home's own
+          // success listener never runs. Flip auth to authenticated here
+          // instead, then go Home for real once it has.
+          if (state.phase == RegistrationPhase.success) {
+            final authBloc = context.read<AuthBloc>();
+            if (authBloc.state is! AuthNeedsRegistration) return;
+            final zoneId = state.draft.zoneId;
+            if (zoneId != null) {
+              context.read<RegistrationBloc>().add(DeliverySlotsRequested(zoneId));
+            }
+            final router = GoRouter.of(context);
+            authBloc.add(const ProfileRefreshRequested());
+            unawaited(
+              authBloc.stream
+                  .firstWhere((s) => s is! AuthNeedsRegistration)
+                  .then((_) => router.go('/home')),
+            );
           }
         },
         builder: (context, state) {
