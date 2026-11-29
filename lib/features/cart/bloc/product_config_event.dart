@@ -15,12 +15,16 @@ sealed class ProductConfigEvent extends Equatable {
 /// MA-120 §9); this event also kicks off the stale-stock re-fetch and,
 /// for a subscription-eligible product, the wallet-balance read.
 class ProductConfigStarted extends ProductConfigEvent {
-  const ProductConfigStarted(this.product);
+  const ProductConfigStarted(this.product, {this.initialFrequency = Frequency.oneTime});
 
   final Product product;
 
+  /// The plan pre-selected on open — e.g. [Frequency.daily] when reached
+  /// from Home's "Daily Subscription" toggle.
+  final Frequency initialFrequency;
+
   @override
-  List<Object?> get props => [product];
+  List<Object?> get props => [product, initialFrequency];
 }
 
 class FrequencyChanged extends ProductConfigEvent {

@@ -14,6 +14,8 @@ import '../../catalog/models/category.dart';
 import '../../catalog/models/product.dart';
 import '../../catalog/presentation/widgets/promo_banner.dart';
 import '../../onboarding/bloc/registration_bloc.dart';
+import '../../subscriptions/data/subscription_repository.dart';
+import '../bloc/subscribed_products_cubit.dart';
 import '../../onboarding/bloc/registration_event.dart';
 import '../../onboarding/bloc/registration_state.dart';
 
@@ -79,15 +81,24 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return BlocProvider(
-      // CatalogRepository itself is provided app-wide from main.dart
-      // (alongside PlacesRepository) — only the bloc is scoped here, since
-      // its loading/search/filter state shouldn't outlive this screen the
-      // way the repository/HTTP client should. Started eagerly (rather than
-      // from a child's initState, the way CatalogScreen does it for its own
-      // standalone instance at `/catalog`) since nothing embedded here owns
-      // an initState of its own to hang the dispatch off of.
-      create: (context) => CatalogBloc(repository: context.read())..add(const CatalogStarted()),
+    return MultiBlocProvider(
+      providers: [
+        // CatalogRepository itself is provided app-wide from main.dart
+        // (alongside PlacesRepository) — only the bloc is scoped here, since
+        // its loading/search/filter state shouldn't outlive this screen the
+        // way the repository/HTTP client should. Started eagerly (rather than
+        // from a child's initState, the way CatalogScreen does it for its own
+        // standalone instance at `/catalog`) since nothing embedded here owns
+        // an initState of its own to hang the dispatch off of.
+        BlocProvider(
+          create: (context) => CatalogBloc(repository: context.read())..add(const CatalogStarted()),
+        ),
+        // Drives each product card's "Daily Subscription" toggle.
+        BlocProvider(
+          create: (context) =>
+              SubscribedProductsCubit(repository: context.read<SubscriptionRepository>())..load(),
+        ),
+      ],
       child: BlocListener<RegistrationBloc, RegistrationState>(
         listenWhen: (previous, current) => previous.phase != current.phase,
         listener: (context, state) {
@@ -701,14 +712,31 @@ class _ProductCard extends StatefulWidget {
 }
 
 class _ProductCardState extends State<_ProductCard> {
-  // Same local-only caveat as _DeliverySlotPickerState's slot chips — no
-  // backend concept of a per-product subscription toggle exists yet.
-  bool _subscribed = false;
+  /// "Daily Subscription" toggle. On = the customer has a live subscription
+  /// for this product (SubscribedProductsCubit). Switching it on opens the
+  /// product screen with Daily pre-selected (the real subscribe flow:
+  /// start date, slot, wallet check); switching an on toggle off opens the
+  /// Schedule tab to manage it rather than silently cancelling anything.
+  Future<void> _onSubscriptionToggled(bool turnOn) async {
+    final product = widget.product;
+    if (!turnOn) {
+      context.go('/subscriptions');
+      return;
+    }
+    final cubit = context.read<SubscribedProductsCubit>();
+    await context.push('/product/${product.id}?plan=daily', extra: product);
+    // Back from the product screen — the subscription may now exist (it's
+    // created at checkout, so this mostly matters after a completed order).
+    await cubit.load();
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final product = widget.product;
+    final subscribed = context.select<SubscribedProductsCubit, bool>(
+      (cubit) => cubit.state.contains(product.id),
+    );
     return Container(
       key: Key('${widget.keyPrefix}-card-${product.id}'),
       width: 200,
@@ -812,9 +840,9 @@ class _ProductCardState extends State<_ProductCard> {
                 ),
                 Switch(
                   key: Key('${widget.keyPrefix}-subscription-toggle-${product.id}'),
-                  value: _subscribed,
+                  value: subscribed,
                   materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  onChanged: (value) => setState(() => _subscribed = value),
+                  onChanged: _onSubscriptionToggled,
                 ),
               ],
             ),

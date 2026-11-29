@@ -76,7 +76,7 @@ class ProductConfigBloc extends Bloc<ProductConfigEvent, ProductConfigState> {
     ProductConfigStarted event,
     Emitter<ProductConfigState> emit,
   ) async {
-    emit(ProductConfigState.initial(event.product));
+    emit(ProductConfigState.initial(event.product, frequency: event.initialFrequency));
 
     // Both run concurrently and are awaited here — the delivery state must
     // be settled (resolved or confirmed unresolvable) before the first
@@ -90,7 +90,10 @@ class ProductConfigBloc extends Bloc<ProductConfigEvent, ProductConfigState> {
 
     add(const QuoteRequested());
     if (state.frequency.isSubscription) {
-      await _checkWalletBalance(emit);
+      // Opened straight onto a subscription plan (see
+      // ProductConfigStarted.initialFrequency) — needs slots too, not just
+      // the wallet check, or Add to Cart stays slot-gated.
+      await Future.wait([_checkWalletBalance(emit), _fetchSlots(emit)]);
     }
   }
 

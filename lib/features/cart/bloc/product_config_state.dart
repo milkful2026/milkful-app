@@ -44,11 +44,20 @@ class ProductConfigState extends Equatable {
     this.slotId,
   });
 
-  /// FR-2: One Time is the default selection on screen open.
-  factory ProductConfigState.initial(Product product) => ProductConfigState(
+  /// FR-2: One Time is the default selection on screen open, unless the
+  /// caller asked for a subscription plan (Home's "Daily Subscription"
+  /// toggle) — then its wallet check and slots start out loading.
+  factory ProductConfigState.initial(
+    Product product, {
+    Frequency frequency = Frequency.oneTime,
+  }) => ProductConfigState(
     product: product,
-    frequency: Frequency.oneTime,
+    frequency: frequency,
     quantity: 1,
+    walletCheckStatus: frequency.isSubscription
+        ? WalletCheckStatus.loading
+        : WalletCheckStatus.notApplicable,
+    slotsStatus: frequency.isSubscription ? SlotsStatus.loading : SlotsStatus.notApplicable,
   );
 
   final Product product;

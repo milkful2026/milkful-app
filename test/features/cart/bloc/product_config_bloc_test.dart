@@ -261,6 +261,24 @@ void main() {
     );
 
     blocTest<ProductConfigBloc, ProductConfigState>(
+      // Home's "Daily Subscription" toggle opens the screen on Daily.
+      'opening with initialFrequency daily selects Daily and loads slots + wallet up front',
+      setUp: () => registrationRepository.slotsDelay = const Duration(milliseconds: 30),
+      build: build,
+      act: (bloc) => bloc.add(
+        const ProductConfigStarted(_product, initialFrequency: Frequency.daily),
+      ),
+      wait: const Duration(milliseconds: 80),
+      verify: (bloc) {
+        expect(bloc.state.frequency, Frequency.daily);
+        expect(bloc.state.slotsStatus, SlotsStatus.loaded);
+        expect(bloc.state.slotId, 'morning-6-8');
+        expect(bloc.state.walletCheckStatus, WalletCheckStatus.sufficient);
+        expect(bloc.state.canConfirm, isTrue);
+      },
+    );
+
+    blocTest<ProductConfigBloc, ProductConfigState>(
       'switching to a subscription frequency fetches delivery slots and '
       'defaults to the first available one',
       build: build,

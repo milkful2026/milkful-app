@@ -24,9 +24,14 @@ import '../models/frequency.dart';
 const _fallbackQuantityCap = 20;
 
 class ProductConfigScreen extends StatelessWidget {
-  const ProductConfigScreen({required this.product, super.key});
+  const ProductConfigScreen({
+    required this.product,
+    this.initialFrequency = Frequency.oneTime,
+    super.key,
+  });
 
   final Product product;
+  final Frequency initialFrequency;
 
   @override
   Widget build(BuildContext context) {
@@ -39,7 +44,7 @@ class ProductConfigScreen extends StatelessWidget {
         walletBalanceRepository: context.read<WalletBalanceRepository>(),
         profileRepository: context.read<ProfileRepository>(),
         registrationRepository: context.read<RegistrationRepository>(),
-      )..add(ProductConfigStarted(product)),
+      )..add(ProductConfigStarted(product, initialFrequency: initialFrequency)),
       child: const _ProductConfigView(),
     );
   }

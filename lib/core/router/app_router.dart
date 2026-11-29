@@ -7,6 +7,7 @@ import '../../features/auth/bloc/auth_bloc.dart';
 import '../../features/auth/bloc/auth_state.dart';
 import '../../features/auth/presentation/login_otp_screen.dart';
 import '../../features/auth/presentation/login_screen.dart';
+import '../../features/cart/models/frequency.dart';
 import '../../features/cart/presentation/cart_screen.dart';
 import '../../features/cart/presentation/product_config_screen.dart';
 import '../../features/catalog/models/product.dart';
@@ -114,7 +115,12 @@ GoRouter buildAppRouter(AuthBloc authBloc) {
         builder: (context, state) {
           final product = state.extra;
           if (product is! Product) return const HomeScreen();
-          return ProductConfigScreen(product: product);
+          // `?plan=daily` — Home's "Daily Subscription" toggle opens the
+          // screen with Daily pre-selected. Anything else: One Time.
+          final initialFrequency = state.uri.queryParameters['plan'] == 'daily'
+              ? Frequency.daily
+              : Frequency.oneTime;
+          return ProductConfigScreen(product: product, initialFrequency: initialFrequency);
         },
       ),
       // MA-125 FR-1. A top-level `go` destination off the bottom nav, like
