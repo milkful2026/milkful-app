@@ -310,7 +310,14 @@ class _ActiveSubscriptionsHeader extends StatelessWidget {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text('Active Subscriptions', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+        Flexible(
+          child: Text(
+            'Active Subscriptions',
+            style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        const SizedBox(width: 8),
         Container(
           key: const Key('subscriptions-active-count'),
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -485,15 +492,23 @@ class _NewProductPromo extends StatelessWidget {
             style: theme.textTheme.bodySmall,
           ),
           const SizedBox(height: 12),
-          Row(
+          // Wrap, not Row: the two CTAs don't fit side by side on a phone.
+          // The app-wide FilledButton theme's minimumSize is
+          // Size.fromHeight(48) (infinite width), which inside a Row/Wrap
+          // fails layout and blanks the whole list — so it gets its own
+          // bounded minimumSize, same as product_config_screen.dart's CTA.
+          Wrap(
+            spacing: 12,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               FilledButton.icon(
                 key: const Key('subscriptions-new-product-cta'),
+                style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
                 onPressed: onSubscribe,
                 icon: const Icon(Icons.shopping_cart_outlined, size: 18),
                 label: const Text('Subscribe to New Product'),
               ),
-              const SizedBox(width: 12),
               TextButton(
                 key: const Key('subscriptions-custom-schedule-cta'),
                 // FR-7 — the only way to reach WEEKLY/CUSTOM_DAYS

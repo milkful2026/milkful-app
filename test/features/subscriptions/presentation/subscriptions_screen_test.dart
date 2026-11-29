@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:milkful_app/core/theme/app_theme.dart';
 import 'package:milkful_app/features/auth/data/profile_repository.dart';
 import 'package:milkful_app/features/auth/models/user_profile.dart';
 import 'package:milkful_app/features/catalog/data/catalog_repository.dart';
@@ -72,7 +73,7 @@ void main() {
     );
   });
 
-  Future<void> pumpSubscriptions(WidgetTester tester) async {
+  Future<void> pumpSubscriptions(WidgetTester tester, {ThemeData? theme}) async {
     final router = GoRouter(
       initialLocation: '/subscriptions',
       routes: [
@@ -91,11 +92,28 @@ void main() {
           RepositoryProvider<ProfileRepository>.value(value: profileRepository),
           RepositoryProvider<RegistrationRepository>.value(value: registrationRepository),
         ],
-        child: MaterialApp.router(routerConfig: router),
+        child: MaterialApp.router(routerConfig: router, theme: theme),
       ),
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets(
+      'renders on a phone-sized screen with the real app theme (regression: the '
+      "theme's full-width FilledButton inside the promo row blanked the whole list)",
+      (tester) async {
+    tester.view.physicalSize = const Size(1344, 2992);
+    tester.view.devicePixelRatio = 3.0;
+    addTearDown(tester.view.reset);
+    repository.subscriptions = [_sub('sub-1')];
+
+    await pumpSubscriptions(tester, theme: AppTheme.light);
+
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const Key('subscriptions-title')), findsOneWidget);
+    expect(find.byKey(const Key('subscription-card-sub-1')), findsOneWidget);
+    expect(find.byKey(const Key('subscriptions-new-product-cta')), findsOneWidget);
+  });
 
   testWidgets('Subscriptions screen renders the mocked layout', (tester) async {
     repository.subscriptions = [_sub('sub-1')];
