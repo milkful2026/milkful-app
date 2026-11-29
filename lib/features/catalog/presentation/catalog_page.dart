@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:go_router/go_router.dart';
 
 import '../bloc/catalog_bloc.dart';
 import '../bloc/catalog_event.dart';
@@ -52,49 +53,71 @@ class _CatalogPageState extends State<CatalogPage> {
   Widget build(BuildContext context) {
     return BlocProvider(
       create: (context) =>
-          CatalogBloc(repository: context.read())..add(const CatalogStarted(showAllByDefault: true)),
+          CatalogBloc(repository: context.read())
+            ..add(const CatalogStarted(showAllByDefault: true)),
       child: Builder(
         builder: (context) {
           final bloc = context.read<CatalogBloc>();
-          return Scaffold(
-            appBar: AppBar(
-              leading: const BackButton(),
-              titleSpacing: 0,
-              title: Semantics(
-                label: 'Search products',
-                child: TextField(
-                  key: const Key('catalog-search-field'),
-                  controller: _searchController,
-                  onChanged: (query) => _onSearchChanged(query, bloc),
-                  decoration: InputDecoration(
-                    isDense: true,
-                    hintText: 'Search for "Milk"',
-                    prefixIcon: const Icon(Icons.search, size: 20),
-                    suffixIcon: _searchController.text.isEmpty
-                        ? null
-                        : IconButton(
-                            icon: const Icon(Icons.close, size: 18),
-                            onPressed: () => setState(() => _onSearchCleared(bloc)),
-                          ),
-                    filled: true,
-                    fillColor: Colors.white,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(24),
-                      borderSide: BorderSide.none,
+          // Some entry points (My Orders, order detail, scheduled delivery)
+          // reach this page with context.go, which leaves nothing to pop —
+          // a plain BackButton was then a no-op (and system back exited the
+          // app). Pop when there's a page underneath, otherwise go Home.
+          void goBack() {
+            if (context.canPop()) {
+              context.pop();
+            } else {
+              context.go('/home');
+            }
+          }
+
+          return PopScope(
+            canPop: context.canPop(),
+            onPopInvokedWithResult: (didPop, _) {
+              if (!didPop) context.go('/home');
+            },
+            child: Scaffold(
+              appBar: AppBar(
+                leading: BackButton(onPressed: goBack),
+                titleSpacing: 0,
+                title: Semantics(
+                  label: 'Search products',
+                  child: TextField(
+                    key: const Key('catalog-search-field'),
+                    controller: _searchController,
+                    onChanged: (query) => _onSearchChanged(query, bloc),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      hintText: 'Search for "Milk"',
+                      prefixIcon: const Icon(Icons.search, size: 20),
+                      suffixIcon: _searchController.text.isEmpty
+                          ? null
+                          : IconButton(
+                              icon: const Icon(Icons.close, size: 18),
+                              onPressed: () =>
+                                  setState(() => _onSearchCleared(bloc)),
+                            ),
+                      filled: true,
+                      fillColor: Colors.white,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(24),
+                        borderSide: BorderSide.none,
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-            body: Column(
-              children: [
-                // Search field lives in the AppBar above; the category rail
-                // (round icons) is CatalogScreen's own first child below —
-                // this sits between the two, same ordering as Home's
-                // landing page.
-                PromoBanner(onShopNow: () => bloc.add(const AllProductsSelected())),
-                const Expanded(child: CatalogScreen()),
-              ],
+              body: Column(
+                children: [
+                  // Search field lives in the AppBar above; the category rail
+                  // (round icons) is CatalogScreen's own first child below —
+                  // this sits between the two, same ordering as Home's
+                  // landing page.
+                  PromoBanner(
+                    onShopNow: () => bloc.add(const AllProductsSelected()),
+                  ),
+                  const Expanded(child: CatalogScreen()),
+                ],
+              ),
             ),
           );
         },
