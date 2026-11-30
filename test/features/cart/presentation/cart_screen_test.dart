@@ -575,4 +575,89 @@ void main() {
     expect(find.byKey(const Key('cart-item-error-li-2')), findsOneWidget);
     expect(find.text('Remove and add again to choose a delivery slot'), findsOneWidget);
   });
+
+  // --- MA-37: OUT_OF_STOCK from Confirm ------------------------------------
+
+  CartView cowCart(int quantity) => CartView(
+    items: [
+      CartLineItem(
+        id: 'li-1',
+        productId: 'cow-milk',
+        quantity: quantity,
+        frequency: Frequency.oneTime,
+        addedAt: '2026-08-31T10:00:00.000Z',
+      ),
+      _dailyLine,
+    ],
+    cartVersion: 3,
+    quote: _quote,
+    payNowQuote: _payNow,
+    perDeliveryQuote: _perDelivery,
+  );
+
+  ApiException outOfStock({required int requested, required int available}) => ApiException(
+    errorCode: 'OUT_OF_STOCK',
+    message: 'Some items are out of stock',
+    statusCode: 409,
+    details: {
+      'checkoutId': 'chk_1',
+      'items': [
+        {'productId': 'cow-milk', 'requested': requested, 'available': available},
+      ],
+    },
+  );
+
+  testWidgets('OUT_OF_STOCK: explains what is short, marks the line, and "Update cart" '
+      'reduces it to what is left', (tester) async {
+    cartRepository = FakeCartRepository(getCartResult: cowCart(3));
+    checkoutRepository.outcomes.add(outOfStock(requested: 3, available: 1));
+
+    await pumpCart(tester);
+    await tester.tap(find.byKey(const Key('cart-checkout-cta')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('cart-out-of-stock-dialog')), findsOneWidget);
+    expect(find.text('• Cow Milk: only 1 left (you asked for 3)'), findsOneWidget);
+    expect(find.text("You haven't been charged."), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('cart-out-of-stock-fix')));
+    await tester.pumpAndSettle();
+
+    final written = cartRepository.updateItemRequests.last.items
+        .firstWhere((item) => item.id == 'li-1');
+    expect(written.quantity, 1);
+    expect(find.text('Only 1 left. Reduce the quantity'), findsNothing,
+        reason: 'the mark clears once the line fits');
+  });
+
+  testWidgets('OUT_OF_STOCK: "Review cart" leaves the mark on the line', (tester) async {
+    cartRepository = FakeCartRepository(getCartResult: cowCart(3));
+    checkoutRepository.outcomes.add(outOfStock(requested: 3, available: 1));
+
+    await pumpCart(tester);
+    await tester.tap(find.byKey(const Key('cart-checkout-cta')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Review cart'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('cart-item-error-li-1')), findsOneWidget);
+    expect(find.text('Only 1 left. Reduce the quantity'), findsOneWidget);
+    expect(find.byKey(const Key('cart-item-error-li-2')), findsNothing,
+        reason: 'subscription lines are never reserved at checkout');
+  });
+
+  testWidgets('OUT_OF_STOCK: a sold-out line is removed by "Update cart"', (tester) async {
+    cartRepository = FakeCartRepository(getCartResult: cowCart(2));
+    checkoutRepository.outcomes.add(outOfStock(requested: 2, available: 0));
+
+    await pumpCart(tester);
+    await tester.tap(find.byKey(const Key('cart-checkout-cta')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('• Cow Milk: sold out'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('cart-out-of-stock-fix')));
+    await tester.pumpAndSettle();
+
+    expect(cartRepository.removeItemRequests, contains('li-1'));
+  });
 }

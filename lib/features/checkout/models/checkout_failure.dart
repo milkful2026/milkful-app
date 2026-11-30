@@ -33,6 +33,17 @@ sealed class CheckoutFailure extends Equatable {
         });
       case 'DELIVERY_ADDRESS_UNKNOWN':
         return const AddressUnknown();
+      case 'OUT_OF_STOCK':
+        final items = (details['items'] as List<dynamic>? ?? const [])
+            .whereType<Map<String, dynamic>>();
+        return OutOfStock([
+          for (final item in items)
+            StockShortfall(
+              productId: item['productId'] as String,
+              requested: (item['requested'] as num?)?.toInt() ?? 0,
+              available: (item['available'] as num?)?.toInt() ?? 0,
+            ),
+        ]);
     }
     // CHECKOUT_INCOMPLETE, DEPENDENCY_UNAVAILABLE, any other 5xx, and
     // transport failures: the checkout may be mid-way server-side, so the
@@ -93,6 +104,38 @@ class LineInvalid extends CheckoutFailure {
 
   @override
   List<Object?> get props => [reasonsByLineId];
+}
+
+/// MA-37 — Order couldn't reserve stock for some one-time lines (only
+/// returned while the backend's `ma-37-inventory-integration` flag is on).
+/// Nothing was charged and the cart is untouched.
+class OutOfStock extends CheckoutFailure {
+  const OutOfStock(this.items);
+
+  final List<StockShortfall> items;
+
+  int? availableFor(String productId) {
+    for (final item in items) {
+      if (item.productId == productId) return item.available;
+    }
+    return null;
+  }
+
+  @override
+  List<Object?> get props => [items];
+}
+
+class StockShortfall extends Equatable {
+  const StockShortfall({required this.productId, required this.requested, required this.available});
+
+  final String productId;
+  final int requested;
+
+  /// How many can still be ordered right now (0 = sold out).
+  final int available;
+
+  @override
+  List<Object?> get props => [productId, requested, available];
 }
 
 class AddressUnknown extends CheckoutFailure {

@@ -189,6 +189,27 @@ void main() {
       expect(failure, const LineInvalid({'li-2': 'START_DATE_PAST'}));
     });
 
+    test('OUT_OF_STOCK lists each short product and ends the attempt', () {
+      final failure = map(
+        'OUT_OF_STOCK',
+        status: 409,
+        details: {
+          'checkoutId': 'chk_1',
+          'items': [
+            {'productId': 'spinach', 'requested': 4, 'available': 3},
+          ],
+        },
+      );
+
+      expect(
+        failure,
+        const OutOfStock([StockShortfall(productId: 'spinach', requested: 4, available: 3)]),
+      );
+      expect(failure.clearsKey, isTrue, reason: 'nothing to resume: never charged');
+      expect((failure as OutOfStock).availableFor('spinach'), 3);
+      expect(failure.availableFor('cow-milk'), isNull);
+    });
+
     test('anything that may still be finishing keeps the key', () {
       expect(map('CHECKOUT_INCOMPLETE', status: 503).clearsKey, isFalse);
       expect(map('DEPENDENCY_UNAVAILABLE', status: 503).clearsKey, isFalse);

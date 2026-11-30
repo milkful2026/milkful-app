@@ -230,6 +230,12 @@ class CartBloc extends Bloc<CartEvent, CartState> {
     if (unsent.length != state.unsentQuantityEdits.length) {
       emit(state.copyWith(unsentQuantityEdits: unsent));
     }
+    // MA-37: an out-of-stock mark clears once the line asks for no more
+    // than is available (the next Confirm re-checks it for real).
+    final stockMark = outOfStockAvailable(state.lineErrors[event.lineItemId]);
+    if (stockMark != null && event.quantity <= stockMark) {
+      emit(state.copyWith(lineErrors: {...state.lineErrors}..remove(event.lineItemId)));
+    }
     if (state.isCartLocked) return;
     final targetExists = state.items.any((v) => v.lineItem.id == event.lineItemId);
     if (!targetExists) return;
@@ -467,10 +473,17 @@ class CartBloc extends Bloc<CartEvent, CartState> {
           checkoutStatus: CheckoutStatus.idle,
           clearPendingCheckout: true,
           checkoutFailure: failure,
-          lineErrors: failure is LineInvalid ? failure.reasonsByLineId : const {},
+          lineErrors: switch (failure) {
+            LineInvalid(:final reasonsByLineId) => reasonsByLineId,
+            OutOfStock() => _outOfStockLineErrors(failure),
+            _ => const {},
+          },
         ),
       );
-      if (failure is CartChanged || failure is PriceChanged || failure is LineInvalid) {
+      if (failure is CartChanged ||
+          failure is PriceChanged ||
+          failure is LineInvalid ||
+          failure is OutOfStock) {
         add(const CartRefreshRequested());
       }
       return;
@@ -480,4 +493,23 @@ class CartBloc extends Bloc<CartEvent, CartState> {
   void _onFeedbackConsumed(CheckoutFeedbackConsumed event, Emitter<CartState> emit) {
     emit(state.copyWith(clearCheckoutFailure: true));
   }
+
+  /// One-time lines of a short product -> `OUT_OF_STOCK:<available>`.
+  /// Subscription lines aren't reserved at checkout, so never marked.
+  Map<String, String> _outOfStockLineErrors(OutOfStock failure) => {
+    for (final view in state.items)
+      if (!view.lineItem.frequency.isSubscription &&
+          failure.availableFor(view.lineItem.productId) != null)
+        view.lineItem.id: '$outOfStockReason:${failure.availableFor(view.lineItem.productId)}',
+  };
+}
+
+/// MA-37 line-error reason prefix; the full reason is `OUT_OF_STOCK:<n>`.
+const outOfStockReason = 'OUT_OF_STOCK';
+
+/// The available count carried by an `OUT_OF_STOCK:<n>` line error, or
+/// null for any other (or no) reason.
+int? outOfStockAvailable(String? reason) {
+  if (reason == null || !reason.startsWith('$outOfStockReason:')) return null;
+  return int.tryParse(reason.substring(outOfStockReason.length + 1));
 }
