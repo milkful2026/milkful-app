@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import '../../auth/bloc/auth_bloc.dart';
 import '../../auth/bloc/auth_event.dart';
 import '../../auth/bloc/auth_state.dart';
+import '../../legal/presentation/legal_consent_footer.dart';
 
 /// Entry point (`/` and `/signup` both resolve here — see app_router.dart's
 /// own comment on why `/signup` still exists as a route). Combines what used
@@ -245,11 +246,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                       ),
                     ),
                     const SizedBox(height: 24),
-                    Text(
-                      "By continuing, you agree to our Terms & Conditions and Privacy Policy.",
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
+                    const LegalConsentFooter(),
                   ],
                 ),
               );

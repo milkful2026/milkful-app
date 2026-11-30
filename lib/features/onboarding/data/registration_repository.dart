@@ -23,14 +23,36 @@ class DeliverySlot {
 }
 
 extension DeliverySlotListX on List<DeliverySlot> {
-  /// The id of the first `available` slot, or `null` if none are —
-  /// shared default selection rule for every screen that auto-picks a
-  /// slot once its list loads (`ProductConfigBloc`, `CustomScheduleSheet`).
-  String? get firstAvailableId {
+  /// The one slot every flow delivers in. Freshoza delivers mornings only,
+  /// so this is the first available *morning* slot (matched on id or
+  /// label, e.g. `morning-6-8` / "Morning 6-8 AM"); if the zone's slot list
+  /// has no morning slot at all, it falls back to the first available slot
+  /// rather than blocking the customer. `null` when nothing is available.
+  /// Shared by every screen that auto-picks a slot once its list loads
+  /// (`ProductConfigBloc`, `CustomScheduleSheet`, Home).
+  DeliverySlot? get defaultSlot {
+    DeliverySlot? firstAvailable;
     for (final slot in this) {
-      if (slot.available) return slot.id;
+      if (!slot.available) continue;
+      if (slot.isMorning) return slot;
+      firstAvailable ??= slot;
     }
-    return null;
+    return firstAvailable;
+  }
+
+  String? get defaultSlotId => defaultSlot?.id;
+}
+
+extension DeliverySlotX on DeliverySlot {
+  bool get isMorning =>
+      id.toLowerCase().contains('morning') || label.toLowerCase().contains('morning');
+
+  /// "6-8 AM" from "Morning 6-8 AM" — the time window without the
+  /// redundant "Morning" prefix, for UIs that already say "Morning
+  /// delivery". Unchanged if the label doesn't start with it.
+  String get timeWindow {
+    final trimmed = label.replaceFirst(RegExp(r'^\s*morning\s*', caseSensitive: false), '');
+    return trimmed.isEmpty ? label : trimmed;
   }
 }
 

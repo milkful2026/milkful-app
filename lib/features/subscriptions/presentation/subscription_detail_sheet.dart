@@ -109,16 +109,8 @@ class SubscriptionDetailSheet extends StatelessWidget {
   }
 
   Future<void> _openEditForm(BuildContext context) async {
-    final bloc = context.read<SubscriptionBloc>();
-    final result = await showModalBottomSheet<({int quantity, Schedule? schedule})>(
-      context: context,
-      isScrollControlled: true,
-      builder: (sheetContext) => _EditForm(subscription: subscription),
-    );
-    if (result != null) {
-      bloc.add(EditRequested(subscription.id, quantity: result.quantity, schedule: result.schedule));
-      if (context.mounted) Navigator.of(context).pop();
-    }
+    final edited = await showSubscriptionEditSheet(context, subscription);
+    if (edited && context.mounted) Navigator.of(context).pop();
   }
 
   @override
@@ -193,6 +185,22 @@ class SubscriptionDetailSheet extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Opens the quantity / schedule edit form for [subscription] and, on
+/// submit, dispatches [EditRequested] to the [SubscriptionBloc] above
+/// [context]. Returns whether an edit was submitted. Used by the detail
+/// sheet and by the Edit button on each card of the Schedule screen.
+Future<bool> showSubscriptionEditSheet(BuildContext context, SubscriptionView subscription) async {
+  final bloc = context.read<SubscriptionBloc>();
+  final result = await showModalBottomSheet<({int quantity, Schedule? schedule})>(
+    context: context,
+    isScrollControlled: true,
+    builder: (sheetContext) => _EditForm(subscription: subscription),
+  );
+  if (result == null) return false;
+  bloc.add(EditRequested(subscription.id, quantity: result.quantity, schedule: result.schedule));
+  return true;
 }
 
 class _EditForm extends StatefulWidget {

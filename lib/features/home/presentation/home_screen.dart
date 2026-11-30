@@ -2,6 +2,7 @@ import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 
 import '../../auth/bloc/auth_bloc.dart';
 import '../../auth/bloc/auth_event.dart';
@@ -14,8 +15,15 @@ import '../../catalog/models/category.dart';
 import '../../catalog/models/product.dart';
 import '../../catalog/presentation/widgets/promo_banner.dart';
 import '../../onboarding/bloc/registration_bloc.dart';
+import '../../onboarding/data/registration_repository.dart';
 import '../../subscriptions/data/subscription_repository.dart';
-import '../bloc/subscribed_products_cubit.dart';
+import '../../subscriptions/models/subscription_view.dart';
+import '../../auth/data/profile_repository.dart';
+import '../../cart/data/cart_repository.dart';
+import '../../wallet/data/wallet_balance_repository.dart';
+import '../bloc/cart_count_cubit.dart';
+import '../bloc/home_header_cubit.dart';
+import '../bloc/home_subscriptions_cubit.dart';
 import '../../onboarding/bloc/registration_event.dart';
 import '../../onboarding/bloc/registration_state.dart';
 
@@ -35,12 +43,9 @@ import '../../onboarding/bloc/registration_state.dart';
 ///   acceptance is implicit (Welcome screen's own "by continuing you
 ///   agree..." footer), so registration always submits with both marked
 ///   accepted.
-/// - **Delivery slot**: [_DeliverySlotPicker] below replaces the old
-///   dedicated slot-selection screen with a calendar-style strip, usable
-///   any time (not just mid-registration) — see its own doc comment for
-///   the real gap this has relative to the reference mockup (no backend
-///   endpoint exists yet to persist a slot preference outside of
-///   registration's own optional, one-time `preferredSlotId`).
+/// - **Delivery slot**: gone as a choice — Freshoza delivers mornings
+///   only. [_DeliveryCalendar] below shows the next 7 days of the
+///   customer's subscription deliveries instead.
 ///
 /// Body layout now follows the Freshoza landing-page reference mockup
 /// (location header, search entry, promo banner, categories, bestsellers,
@@ -56,48 +61,77 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  Future<void> _confirmLogout(BuildContext context) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Log out?'),
-        content: const Text("You'll need to verify your number again to sign back in."),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Log out'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed == true && context.mounted) {
-      context.read<AuthBloc>().add(const LogoutRequested());
+  late final CatalogBloc _catalogBloc;
+  late final HomeSubscriptionsCubit _subscriptionsCubit;
+  late final HomeHeaderCubit _headerCubit;
+  late final CartCountCubit _cartCountCubit;
+  GoRouter? _router;
+  bool _wasOnHome = true;
+
+  @override
+  void initState() {
+    super.initState();
+    // CatalogRepository & co. are app-wide (main.dart); only these
+    // screen-scoped blocs/cubits live here, so their state doesn't outlive
+    // Home the way the repositories/HTTP client should.
+    _catalogBloc = CatalogBloc(repository: context.read())..add(const CatalogStarted());
+    _subscriptionsCubit = HomeSubscriptionsCubit(
+      repository: context.read<SubscriptionRepository>(),
+      catalogRepository: context.read<CatalogRepository>(),
+    )..load();
+    _headerCubit = HomeHeaderCubit(
+      profiles: context.read<ProfileRepository>(),
+      wallet: context.read<WalletBalanceRepository>(),
+      registration: context.read<RegistrationRepository>(),
+    )..load();
+    _cartCountCubit = CartCountCubit(repository: context.read<CartRepository>())..load();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final router = GoRouter.maybeOf(context);
+    if (router != _router) {
+      _router?.routerDelegate.removeListener(_onRouteChanged);
+      _router = router?..routerDelegate.addListener(_onRouteChanged);
     }
+  }
+
+  /// Pages pushed on top of Home (product, cart, catalog, wallet top-up…)
+  /// change the cart, wallet and subscriptions — refresh them the moment
+  /// Home is back on top.
+  void _onRouteChanged() {
+    final router = _router;
+    if (router == null || !mounted) return;
+    final onHome = router.state.uri.path == '/home';
+    if (onHome && !_wasOnHome) {
+      _cartCountCubit.load();
+      _headerCubit.refreshWallet();
+      _subscriptionsCubit.load();
+    }
+    _wasOnHome = onHome;
+  }
+
+  @override
+  void dispose() {
+    _router?.routerDelegate.removeListener(_onRouteChanged);
+    _catalogBloc.close();
+    _subscriptionsCubit.close();
+    _headerCubit.close();
+    _cartCountCubit.close();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     return MultiBlocProvider(
       providers: [
-        // CatalogRepository itself is provided app-wide from main.dart
-        // (alongside PlacesRepository) — only the bloc is scoped here, since
-        // its loading/search/filter state shouldn't outlive this screen the
-        // way the repository/HTTP client should. Started eagerly (rather than
-        // from a child's initState, the way CatalogScreen does it for its own
-        // standalone instance at `/catalog`) since nothing embedded here owns
-        // an initState of its own to hang the dispatch off of.
-        BlocProvider(
-          create: (context) => CatalogBloc(repository: context.read())..add(const CatalogStarted()),
-        ),
-        // Drives each product card's "Daily Subscription" toggle.
-        BlocProvider(
-          create: (context) =>
-              SubscribedProductsCubit(repository: context.read<SubscriptionRepository>())..load(),
-        ),
+        BlocProvider.value(value: _catalogBloc),
+        // Drives each product card's "Daily Subscription" toggle and the
+        // delivery calendar.
+        BlocProvider.value(value: _subscriptionsCubit),
+        BlocProvider.value(value: _headerCubit),
+        BlocProvider.value(value: _cartCountCubit),
       ],
       child: BlocListener<RegistrationBloc, RegistrationState>(
         listenWhen: (previous, current) => previous.phase != current.phase,
@@ -118,8 +152,10 @@ class _HomeScreenState extends State<HomeScreen> {
           if (state.phase != RegistrationPhase.success) return;
           // AuthBloc's own profile lookup was skipped at OTP-verify time
           // (the profile didn't exist yet) — refresh it now so the rest of
-          // Home picks up the real accountType.
+          // Home picks up the real accountType, and reload the header now
+          // that the address exists.
           context.read<AuthBloc>().add(const ProfileRefreshRequested());
+          _headerCubit.load();
           final zoneId = state.draft.zoneId;
           if (zoneId != null) {
             context.read<RegistrationBloc>().add(DeliverySlotsRequested(zoneId));
@@ -132,7 +168,7 @@ class _HomeScreenState extends State<HomeScreen> {
           body: SafeArea(
             child: Column(
               children: [
-                _LandingHeader(onLogout: () => _confirmLogout(context)),
+                const _LandingHeader(),
                 Expanded(
                   child: BlocBuilder<CatalogBloc, CatalogState>(
                     builder: (context, catalogState) {
@@ -157,10 +193,12 @@ class _HomeScreenState extends State<HomeScreen> {
                             ),
                             _SearchEntry(onTap: () => context.push('/catalog')),
                             PromoBanner(onShopNow: () => context.push('/catalog')),
-                            const _DeliverySlotPicker(),
+                            const _DeliveryCalendar(),
                             _CategoriesSection(
                               categories: catalogState.categories,
                               onViewAll: () => context.push('/catalog'),
+                              onCategoryTap: (category) =>
+                                  context.push('/catalog?category=${Uri.encodeQueryComponent(category.id)}'),
                             ),
                             _BestsellersSection(products: catalogState.products),
                             _PureMilkSection(categories: catalogState.categories),
@@ -175,11 +213,8 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
           bottomNavigationBar: const _HomeBottomNav(),
-          floatingActionButton: FloatingActionButton(
-            key: const Key('cart-fab'),
-            onPressed: () => context.push('/cart'),
-            child: const Icon(Icons.shopping_basket_outlined),
-          ),
+          floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
+          floatingActionButton: const _CartBar(),
         ),
       ),
     );
@@ -192,20 +227,25 @@ class _HomeScreenState extends State<HomeScreen> {
       };
 }
 
-/// Fixed (non-scrolling) top bar: current delivery city — sourced from the
-/// in-progress/most-recent registration draft's address, the only place
-/// this app tracks one — plus notifications (present per mockup, not
-/// wired — no such feature/backend exists) and logout.
+/// Fixed (non-scrolling) top bar: the profile avatar (opens the Menu), the
+/// morning delivery window with the default address under it, and the
+/// wallet balance (opens the Wallet).
 class _LandingHeader extends StatelessWidget {
-  const _LandingHeader({required this.onLogout});
-
-  final VoidCallback onLogout;
+  const _LandingHeader();
 
   @override
   Widget build(BuildContext context) {
-    final primary = Theme.of(context).colorScheme.primary;
+    final theme = Theme.of(context);
+    final header = context.watch<HomeHeaderCubit>().state;
+    final draftCity = context.select<RegistrationBloc, String?>((b) => b.state.draft.address?.city);
+    final address = header.profile?.defaultAddress;
+    final addressText = address != null
+        ? [...address.lines, address.city].where((s) => s.trim().isNotEmpty).join(', ')
+        : (draftCity == null || draftCity.isEmpty ? 'Set your delivery address' : draftCity);
+    final window = header.slot?.timeWindow ?? '6-8 AM';
+
     return Container(
-      padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
       decoration: BoxDecoration(
         color: Colors.white,
         boxShadow: [
@@ -214,41 +254,181 @@ class _LandingHeader extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(Icons.location_on, color: primary),
-          const SizedBox(width: 4),
+          Semantics(
+            button: true,
+            label: 'Open menu',
+            child: InkWell(
+              key: const Key('home-menu-button'),
+              customBorder: const CircleBorder(),
+              onTap: () => context.push('/menu'),
+              child: Container(
+                width: 46,
+                height: 46,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: theme.colorScheme.primaryContainer.withValues(alpha: 0.5),
+                  border: Border.all(color: theme.colorScheme.primary, width: 1.5),
+                ),
+                child: Icon(Icons.person, color: theme.colorScheme.primary, size: 28),
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
           Expanded(
-            child: BlocBuilder<RegistrationBloc, RegistrationState>(
-              builder: (context, state) {
-                final city = state.draft.address?.city;
-                return Column(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.wb_sunny_outlined, size: 16, color: theme.colorScheme.primary),
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text(
+                        window,
+                        key: const Key('home-header-window'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w800,
+                          color: const Color(0xFF1F2A2E),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 1),
+                Text(
+                  addressText,
+                  key: const Key('home-header-address'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(color: Colors.grey.shade700),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          _WalletBadge(balance: header.walletBalance),
+        ],
+      ),
+    );
+  }
+}
+
+/// Wallet icon sitting on a dark balance pill; opens the Wallet.
+class _WalletBadge extends StatelessWidget {
+  const _WalletBadge({required this.balance});
+
+  final int? balance;
+
+  @override
+  Widget build(BuildContext context) {
+    final primary = Theme.of(context).colorScheme.primary;
+    final label = balance == null ? '₹ --' : '₹${NumberFormat.decimalPattern('en_IN').format(balance)}';
+    return Semantics(
+      button: true,
+      label: 'Wallet balance $label',
+      excludeSemantics: true,
+      child: InkWell(
+        key: const Key('home-wallet'),
+        borderRadius: BorderRadius.circular(16),
+        onTap: () => context.go('/wallet'),
+        child: SizedBox(
+          width: 76,
+          height: 52,
+          child: Stack(
+            alignment: Alignment.topCenter,
+            children: [
+              Positioned(
+                bottom: 0,
+                child: Container(
+                  constraints: const BoxConstraints(minWidth: 68),
+                  padding: const EdgeInsets.fromLTRB(10, 12, 10, 4),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF1F2A2E),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: primary.withValues(alpha: 0.35)),
+                  ),
+                  child: Text(
+                    label,
+                    key: const Key('home-wallet-balance'),
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ),
+              Container(
+                width: 30,
+                height: 26,
+                decoration: BoxDecoration(
+                  color: primary.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(Icons.account_balance_wallet, color: primary, size: 20),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Floating "Cart · N items  ›" bar at the bottom centre, shown while the
+/// cart has items.
+class _CartBar extends StatelessWidget {
+  const _CartBar();
+
+  @override
+  Widget build(BuildContext context) {
+    final count = context.watch<CartCountCubit>().state;
+    if (count == 0) return const SizedBox.shrink();
+    final primary = Theme.of(context).colorScheme.primary;
+    return Semantics(
+      button: true,
+      label: 'Cart, $count ${count == 1 ? 'item' : 'items'}',
+      excludeSemantics: true,
+      child: Material(
+        color: const Color(0xFF1F2A2E),
+        elevation: 6,
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          key: const Key('cart-fab'),
+          borderRadius: BorderRadius.circular(14),
+          onTap: () => context.push('/cart'),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 6, 6, 6),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text('Delivering to', style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
+                    const Text(
+                      'Cart',
+                      style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700),
+                    ),
                     Text(
-                      city == null || city.isEmpty ? 'Set your location' : city,
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: primary),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      '$count ${count == 1 ? 'item' : 'items'}',
+                      key: const Key('cart-bar-count'),
+                      style: const TextStyle(color: Colors.white70, fontSize: 12),
                     ),
                   ],
-                );
-              },
+                ),
+                const SizedBox(width: 18),
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(color: primary, borderRadius: BorderRadius.circular(10)),
+                  child: const Icon(Icons.chevron_right, color: Colors.white, size: 28),
+                ),
+              ],
             ),
           ),
-          IconButton(
-            key: const Key('notification-action'),
-            icon: const Icon(Icons.notifications_outlined),
-            tooltip: 'Notifications',
-            onPressed: null,
-          ),
-          IconButton(
-            key: const Key('logout-action'),
-            icon: const Icon(Icons.logout),
-            tooltip: 'Log out',
-            onPressed: onLogout,
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -299,141 +479,400 @@ class _SearchEntry extends StatelessWidget {
   }
 }
 
-/// Calendar-style delivery-slot picker, replacing the old dedicated Slot
-/// screen. The date strip itself is presentational (this app has no
-/// subscription/recurring-order concept to attach real per-day state to —
-/// unlike the reference mockup, which is from a subscription-delivery
-/// app); the slot chips below it are real, backed by the same
-/// `GET /delivery/slots` data the old wizard step used.
-///
-/// Known gap: there's no backend endpoint to persist a slot preference
-/// outside of registration's own one-time, optional `preferredSlotId`, so
-/// picking a chip here is local-only for now (flagged, not hidden) —
-/// selecting a different date/slot after registration has nothing to save
-/// it to yet.
-class _DeliverySlotPicker extends StatefulWidget {
-  const _DeliverySlotPicker();
+/// Next 7 days of the customer's subscription deliveries — a date strip
+/// with a status dot per day (scheduled / paused / skipped) and, below it,
+/// what's coming on the selected day, or an "ADD" prompt when nothing is.
+/// Tomorrow is selected by default: today's delivery has already gone out
+/// (or is past cut-off) by the time anyone looks. Freshoza delivers in a
+/// single morning slot, so there's no slot choice here — just the window.
+class _DeliveryCalendar extends StatefulWidget {
+  const _DeliveryCalendar();
 
   @override
-  State<_DeliverySlotPicker> createState() => _DeliverySlotPickerState();
+  State<_DeliveryCalendar> createState() => _DeliveryCalendarState();
 }
 
-class _DeliverySlotPickerState extends State<_DeliverySlotPicker> {
-  int _selectedDayOffset = 0;
-  String? _selectedSlotId;
+class _DeliveryCalendarState extends State<_DeliveryCalendar> {
+  static const _days = 7;
+  int _selected = 1;
+
+  Future<void> _openCatalog() async {
+    final cubit = context.read<HomeSubscriptionsCubit>();
+    await context.push('/catalog');
+    await cubit.load();
+  }
 
   @override
   Widget build(BuildContext context) {
-    return BlocBuilder<RegistrationBloc, RegistrationState>(
-      builder: (context, state) {
-        if (state.draft.zoneId == null && state.availableSlots.isEmpty) {
-          return const SizedBox.shrink();
-        }
-        final theme = Theme.of(context);
-        final today = DateTime.now();
-        return Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    final theme = Theme.of(context);
+    final subscriptions = context.watch<HomeSubscriptionsCubit>().state;
+    final slot = context.select<HomeHeaderCubit, DeliverySlot?>((cubit) => cubit.state.slot) ??
+        context.select<RegistrationBloc, DeliverySlot?>(
+          (bloc) => bloc.state.availableSlots.defaultSlot,
+        );
+    final now = DateTime.now();
+    final days = [for (var i = 0; i < _days; i++) DateTime(now.year, now.month, now.day + i)];
+
+    List<(SubscriptionView, DayDelivery)> entriesFor(DateTime day) => [
+          for (final s in subscriptions)
+            if (s.deliveryOn(day) case final d when d != DayDelivery.none) (s, d),
+        ];
+
+    final selectedDay = days[_selected];
+    return Container(
+      key: const Key('delivery-calendar'),
+      margin: const EdgeInsets.fromLTRB(16, 20, 16, 0),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 16, offset: const Offset(0, 4)),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Text('Delivery schedule', style: theme.textTheme.labelLarge),
-              ),
-              const SizedBox(height: 8),
-              SizedBox(
-                key: const Key('delivery-date-strip'),
-                height: 64,
-                child: ListView.builder(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  itemCount: 7,
-                  itemBuilder: (context, index) {
-                    final date = today.add(Duration(days: index));
-                    final selected = index == _selectedDayOffset;
-                    return Padding(
-                      key: Key('delivery-date-$index'),
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(12),
-                        onTap: () => setState(() => _selectedDayOffset = index),
-                        child: Container(
-                          width: 48,
-                          decoration: BoxDecoration(
-                            color: selected ? theme.colorScheme.primary : Colors.white,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: selected ? theme.colorScheme.primary : Colors.grey.shade300,
-                            ),
-                          ),
-                          alignment: Alignment.center,
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Text(
-                                _weekdayShort(date.weekday),
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: selected ? Colors.white : Colors.grey.shade600,
-                                ),
-                              ),
-                              Text(
-                                '${date.day}',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  color: selected ? Colors.white : Colors.black87,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    );
-                  },
+              Icon(Icons.wb_sunny_outlined, color: theme.colorScheme.primary, size: 22),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Your deliveries',
+                      style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+                    ),
+                    Text(
+                      'Morning delivery · ${slot?.timeWindow ?? '6-8 AM'}',
+                      key: const Key('delivery-calendar-window'),
+                      style: theme.textTheme.bodySmall?.copyWith(color: Colors.grey.shade600),
+                    ),
+                  ],
                 ),
               ),
-              if (state.availableSlots.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                  child: Wrap(
-                    spacing: 8,
-                    children: [
-                      for (final slot in state.availableSlots.where((s) => s.available))
-                        ChoiceChip(
-                          key: Key('delivery-slot-${slot.id}'),
-                          label: Text(slot.label),
-                          selected: _selectedSlotId == slot.id,
-                          onSelected: (_) => setState(() => _selectedSlotId = slot.id),
-                        ),
-                    ],
-                  ),
-                ),
+              TextButton(
+                key: const Key('delivery-calendar-manage'),
+                onPressed: () => context.go('/subscriptions'),
+                child: const Text('Manage'),
+              ),
             ],
           ),
-        );
-      },
+          const SizedBox(height: 12),
+          SizedBox(
+            key: const Key('delivery-date-strip'),
+            height: 78,
+            child: Row(
+              children: [
+                for (var i = 0; i < days.length; i++)
+                  Expanded(
+                    child: _DayCell(
+                      key: Key('delivery-day-$i'),
+                      date: days[i],
+                      isToday: i == 0,
+                      selected: i == _selected,
+                      status: _dayStatus(entriesFor(days[i])),
+                      onTap: () => setState(() => _selected = i),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          _DayDetails(
+            relativeLabel: switch (_selected) {
+              0 => 'today',
+              1 => 'tomorrow',
+              _ => DateFormat('EEE, d MMM').format(selectedDay),
+            },
+            isRelative: _selected <= 1,
+            entries: entriesFor(selectedDay),
+            onAdd: _openCatalog,
+            onManage: () => context.go('/subscriptions'),
+          ),
+        ],
+      ),
     );
   }
 
-  String _weekdayShort(int weekday) => const [
-        'Mon',
-        'Tue',
-        'Wed',
-        'Thu',
-        'Fri',
-        'Sat',
-        'Sun',
-      ][weekday - 1];
+  /// One dot per day: scheduled wins over paused, paused over skipped.
+  DayDelivery _dayStatus(List<(SubscriptionView, DayDelivery)> entries) {
+    final statuses = {for (final e in entries) e.$2};
+    for (final s in const [DayDelivery.scheduled, DayDelivery.paused, DayDelivery.skipped]) {
+      if (statuses.contains(s)) return s;
+    }
+    return DayDelivery.none;
+  }
+}
+
+Color _deliveryColor(DayDelivery status, ThemeData theme) => switch (status) {
+      DayDelivery.scheduled => theme.colorScheme.primary,
+      DayDelivery.paused => const Color(0xFFD89614),
+      DayDelivery.skipped => Colors.grey.shade500,
+      DayDelivery.none => Colors.transparent,
+    };
+
+class _DayCell extends StatelessWidget {
+  const _DayCell({
+    required this.date,
+    required this.isToday,
+    required this.selected,
+    required this.status,
+    required this.onTap,
+    super.key,
+  });
+
+  final DateTime date;
+  final bool isToday;
+  final bool selected;
+  final DayDelivery status;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final primary = theme.colorScheme.primary;
+    final statusText = switch (status) {
+      DayDelivery.scheduled => 'delivery scheduled',
+      DayDelivery.paused => 'paused',
+      DayDelivery.skipped => 'skipped',
+      DayDelivery.none => 'no delivery',
+    };
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: '${DateFormat('EEEE d MMMM').format(date)}, $statusText',
+      excludeSemantics: true,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text(
+              isToday ? 'Today' : DateFormat('EEE').format(date),
+              maxLines: 1,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                color: selected ? primary : Colors.grey.shade600,
+              ),
+            ),
+            const SizedBox(height: 4),
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              width: 38,
+              height: 38,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: selected ? primary : Colors.transparent,
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: selected
+                      ? primary
+                      : isToday
+                          ? primary.withValues(alpha: 0.5)
+                          : Colors.grey.shade300,
+                ),
+              ),
+              child: Text(
+                '${date.day}',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: selected ? Colors.white : Colors.black87,
+                  decoration: status == DayDelivery.skipped ? TextDecoration.lineThrough : null,
+                ),
+              ),
+            ),
+            const SizedBox(height: 5),
+            Container(
+              key: status == DayDelivery.none ? null : Key('delivery-dot-${status.name}'),
+              width: 6,
+              height: 6,
+              decoration: BoxDecoration(
+                color: _deliveryColor(status, theme),
+                shape: BoxShape.circle,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DayDetails extends StatelessWidget {
+  const _DayDetails({
+    required this.relativeLabel,
+    required this.isRelative,
+    required this.entries,
+    required this.onAdd,
+    required this.onManage,
+  });
+
+  /// "today" / "tomorrow" / "Wed, 3 Dec".
+  final String relativeLabel;
+
+  /// Whether [relativeLabel] is "today"/"tomorrow" (reads "for tomorrow")
+  /// rather than a date (reads "on Wed, 3 Dec").
+  final bool isRelative;
+  final List<(SubscriptionView, DayDelivery)> entries;
+  final VoidCallback onAdd;
+  final VoidCallback onManage;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final when = isRelative ? 'for $relativeLabel' : 'on $relativeLabel';
+    if (entries.isEmpty) {
+      return Container(
+        key: const Key('delivery-day-empty'),
+        padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+        decoration: BoxDecoration(
+          color: theme.colorScheme.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'No deliveries $when',
+                    style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Add a product or start a subscription',
+                    style: theme.textTheme.bodySmall?.copyWith(color: Colors.grey.shade600),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            FilledButton(
+              key: const Key('delivery-calendar-add'),
+              onPressed: onAdd,
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(64, 36),
+                padding: const EdgeInsets.symmetric(horizontal: 18),
+              ),
+              child: const Text('ADD'),
+            ),
+          ],
+        ),
+      );
+    }
+    return Column(
+      key: const Key('delivery-day-items'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(left: 2, bottom: 6),
+          child: Text(
+            'Deliveries $when',
+            style: theme.textTheme.labelLarge?.copyWith(color: Colors.grey.shade700),
+          ),
+        ),
+        for (final (subscription, status) in entries)
+          InkWell(
+            key: Key('delivery-item-${subscription.id}'),
+            borderRadius: BorderRadius.circular(12),
+            onTap: onManage,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
+              child: Row(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: SizedBox(
+                      width: 44,
+                      height: 44,
+                      child: Image.asset(
+                        'assets/images/products/${subscription.productId}.jpg',
+                        fit: BoxFit.cover,
+                        errorBuilder: (context, error, stackTrace) => Container(
+                          color: theme.colorScheme.primaryContainer,
+                          child: Icon(Icons.local_drink, color: theme.colorScheme.primary, size: 20),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          subscription.productName ?? 'Subscription item',
+                          style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        Text(
+                          'Qty ${subscription.quantity} · ${subscription.schedule.label()}',
+                          style: theme.textTheme.bodySmall?.copyWith(color: Colors.grey.shade600),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  _DeliveryStatusPill(status: status),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _DeliveryStatusPill extends StatelessWidget {
+  const _DeliveryStatusPill({required this.status});
+
+  final DayDelivery status;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = _deliveryColor(status, Theme.of(context));
+    final label = switch (status) {
+      DayDelivery.scheduled => 'Scheduled',
+      DayDelivery.paused => 'Paused',
+      DayDelivery.skipped => 'Skipped',
+      DayDelivery.none => '',
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w600),
+      ),
+    );
+  }
 }
 
 /// First 4 real categories, mirroring the mockup's fixed 4-across grid —
-/// "View All" (and every tile, for a one-tap shortcut) opens the full
-/// category rail at `/catalog` rather than reproducing it here.
+/// "View All" opens the full catalog with "All" selected; a tile opens it
+/// with that category selected.
 class _CategoriesSection extends StatelessWidget {
-  const _CategoriesSection({required this.categories, required this.onViewAll});
+  const _CategoriesSection({
+    required this.categories,
+    required this.onViewAll,
+    required this.onCategoryTap,
+  });
 
   final List<Category> categories;
   final VoidCallback onViewAll;
+  final ValueChanged<Category> onCategoryTap;
 
   @override
   Widget build(BuildContext context) {
@@ -460,7 +899,8 @@ class _CategoriesSection extends StatelessWidget {
           if (shown.isNotEmpty)
             Row(
               children: [
-                for (final category in shown) _CategoryTile(category: category, onTap: onViewAll),
+                for (final category in shown)
+                  _CategoryTile(category: category, onTap: () => onCategoryTap(category)),
               ],
             ),
         ],
@@ -524,7 +964,7 @@ class _CategoryTile extends StatelessWidget {
 /// category) presented as "Bestsellers" — this backend has no dedicated
 /// bestseller/merchandising concept of its own, so this is a reasonable
 /// stand-in rather than a fabricated one, in the same spirit as
-/// [_DeliverySlotPicker]'s own documented gaps.
+/// the other documented gaps on this screen.
 class _BestsellersSection extends StatelessWidget {
   const _BestsellersSection({required this.products});
 
@@ -629,7 +1069,7 @@ class _CategoryProductRailState extends State<_CategoryProductRail> {
 /// Shared horizontal-scroll rail — title + badge pill above a row of
 /// [_ProductCard]s. [ScrollConfiguration] opts into mouse/trackpad drag
 /// (not just touch), matching this app's other horizontal strips
-/// ([_DeliverySlotPicker]'s date strip, the category rail) so scrolling
+/// ([_DeliveryCalendar]'s date strip, the category rail) so scrolling
 /// works the same way on a desktop/web build as it does on a phone.
 class _ProductRail extends StatelessWidget {
   const _ProductRail({
@@ -713,7 +1153,7 @@ class _ProductCard extends StatefulWidget {
 
 class _ProductCardState extends State<_ProductCard> {
   /// "Daily Subscription" toggle. On = the customer has a live subscription
-  /// for this product (SubscribedProductsCubit). Switching it on opens the
+  /// for this product (HomeSubscriptionsCubit). Switching it on opens the
   /// product screen with Daily pre-selected (the real subscribe flow:
   /// start date, slot, wallet check); switching an on toggle off opens the
   /// Schedule tab to manage it rather than silently cancelling anything.
@@ -723,7 +1163,7 @@ class _ProductCardState extends State<_ProductCard> {
       context.go('/subscriptions');
       return;
     }
-    final cubit = context.read<SubscribedProductsCubit>();
+    final cubit = context.read<HomeSubscriptionsCubit>();
     await context.push('/product/${product.id}?plan=daily', extra: product);
     // Back from the product screen — the subscription may now exist (it's
     // created at checkout, so this mostly matters after a completed order).
@@ -734,8 +1174,8 @@ class _ProductCardState extends State<_ProductCard> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final product = widget.product;
-    final subscribed = context.select<SubscribedProductsCubit, bool>(
-      (cubit) => cubit.state.contains(product.id),
+    final subscribed = context.select<HomeSubscriptionsCubit, bool>(
+      (cubit) => cubit.state.any((s) => s.productId == product.id),
     );
     return Container(
       key: Key('${widget.keyPrefix}-card-${product.id}'),

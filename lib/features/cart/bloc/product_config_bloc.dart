@@ -152,13 +152,13 @@ class ProductConfigBloc extends Bloc<ProductConfigEvent, ProductConfigState> {
     try {
       final slots = await _registrationRepository.getDeliverySlots(zoneId);
       if (isClosed || emit.isDone) return;
-      final firstAvailable = slots.firstAvailableId;
+      final defaultSlot = slots.defaultSlotId;
       emit(
         state.copyWith(
           slotsStatus: SlotsStatus.loaded,
           slots: slots,
-          slotId: firstAvailable,
-          clearSlotId: firstAvailable == null,
+          slotId: defaultSlot,
+          clearSlotId: defaultSlot == null,
         ),
       );
     } catch (_) {

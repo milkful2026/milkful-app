@@ -72,6 +72,7 @@ class CatalogState extends Equatable {
     String? searchQuery,
     CatalogFilters? filters,
     CatalogSort? sort,
+    bool clearSort = false,
     String? errorMessage,
   }) =>
       CatalogState(
@@ -83,7 +84,7 @@ class CatalogState extends Equatable {
         searchActive: searchActive ?? this.searchActive,
         searchQuery: searchQuery ?? this.searchQuery,
         filters: filters ?? this.filters,
-        sort: sort ?? this.sort,
+        sort: clearSort ? null : (sort ?? this.sort),
         errorMessage: errorMessage,
       );
 

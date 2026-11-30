@@ -1,8 +1,9 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../features/account/presentation/account_preferences_screen.dart';
 import '../../features/auth/bloc/auth_bloc.dart';
 import '../../features/auth/bloc/auth_state.dart';
 import '../../features/auth/presentation/login_otp_screen.dart';
@@ -13,6 +14,9 @@ import '../../features/cart/presentation/product_config_screen.dart';
 import '../../features/catalog/models/product.dart';
 import '../../features/catalog/presentation/catalog_page.dart';
 import '../../features/home/presentation/home_screen.dart';
+import '../../features/legal/models/legal_document.dart';
+import '../../features/legal/presentation/legal_document_screen.dart';
+import '../../features/menu/presentation/menu_screen.dart';
 import '../../features/onboarding/presentation/address_screen.dart';
 import '../../features/onboarding/presentation/otp_screen.dart';
 import '../../features/onboarding/presentation/welcome_screen.dart';
@@ -94,11 +98,34 @@ GoRouter buildAppRouter(AuthBloc authBloc) {
       GoRoute(path: '/login', builder: (context, state) => const LoginScreen()),
       GoRoute(path: '/login/otp', builder: (context, state) => const LoginOtpScreen()),
       GoRoute(path: '/home', builder: (context, state) => const HomeScreen()),
+      // Opened from the avatar at the top left of Home.
+      GoRoute(path: '/menu', builder: (context, state) => const MenuScreen()),
+      GoRoute(path: '/account', builder: (context, state) => const AccountPreferencesScreen()),
+      // Terms and Conditions / Privacy Policy — opened from Welcome's footer
+      // (before sign-in, so deliberately outside the redirect guard) and
+      // from Profile. Presented as a full-screen dialog (slides up, "Cancel"
+      // to close) since it's a detour, not a destination.
+      GoRoute(
+        path: '/legal/:document',
+        redirect: (context, state) =>
+            LegalDocumentType.fromSlug(state.pathParameters['document']) == null ? '/' : null,
+        pageBuilder: (context, state) => MaterialPage(
+          key: state.pageKey,
+          fullscreenDialog: true,
+          child: LegalDocumentScreen(
+            type: LegalDocumentType.fromSlug(state.pathParameters['document'])!,
+          ),
+        ),
+      ),
       // Reached from Home's landing page — "View All" on Categories, tapping
       // a category icon, or the search bar — never a first-load destination
       // of its own, so it's pushed (not routed to directly) rather than
       // wired into the auth redirect guard above.
-      GoRoute(path: '/catalog', builder: (context, state) => const CatalogPage()),
+      GoRoute(
+        path: '/catalog',
+        builder: (context, state) =>
+            CatalogPage(initialCategoryId: state.uri.queryParameters['category']),
+      ),
       // MA-123. Reached from Home's cart FAB — no `extra:` payload, since
       // the screen always fetches its own state fresh from Cart Service
       // rather than trusting anything passed in.

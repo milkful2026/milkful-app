@@ -190,6 +190,9 @@ class _SubscriptionsBody extends StatelessWidget {
                   _SubscriptionCard(
                     subscription: subscription,
                     onTap: () => onOpenDetail(context, subscription),
+                    onEdit: subscription.status == SubscriptionStatus.stopped
+                        ? null
+                        : () => showSubscriptionEditSheet(context, subscription),
                   ),
                   const SizedBox(height: 12),
                 ],
@@ -366,10 +369,14 @@ Color _statusColor(BuildContext context, SubscriptionStatus status) {
 }
 
 class _SubscriptionCard extends StatelessWidget {
-  const _SubscriptionCard({required this.subscription, required this.onTap});
+  const _SubscriptionCard({required this.subscription, required this.onTap, this.onEdit});
 
   final SubscriptionView subscription;
   final VoidCallback onTap;
+
+  /// Opens the quantity / schedule editor directly. Null hides the button
+  /// (stopped subscriptions can't be edited).
+  final VoidCallback? onEdit;
 
   @override
   Widget build(BuildContext context) {
@@ -391,11 +398,17 @@ class _SubscriptionCard extends StatelessWidget {
           children: [
             ClipRRect(
               borderRadius: BorderRadius.circular(12),
-              child: Container(
+              child: SizedBox(
                 width: 56,
                 height: 56,
-                color: theme.colorScheme.primaryContainer,
-                child: const Icon(Icons.local_drink_outlined),
+                child: Image.asset(
+                  'assets/images/products/${subscription.productId}.jpg',
+                  fit: BoxFit.cover,
+                  errorBuilder: (context, error, stackTrace) => Container(
+                    color: theme.colorScheme.primaryContainer,
+                    child: const Icon(Icons.local_drink_outlined),
+                  ),
+                ),
               ),
             ),
             const SizedBox(width: 12),
@@ -433,13 +446,20 @@ class _SubscriptionCard extends StatelessWidget {
                   Text('Quantity: ${subscription.quantity} Unit', style: theme.textTheme.bodySmall),
                   const SizedBox(height: 2),
                   Text(subscription.schedule.label(), style: theme.textTheme.bodySmall),
-                  const SizedBox(height: 6),
-                  Text(
-                    _nextDeliveryLabel(subscription),
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      fontWeight: FontWeight.w600,
-                      color: theme.colorScheme.primary,
-                    ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          _nextDeliveryLabel(subscription),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            fontWeight: FontWeight.w600,
+                            color: theme.colorScheme.primary,
+                          ),
+                        ),
+                      ),
+                      if (onEdit != null) _EditButton(subscriptionId: subscription.id, onTap: onEdit!),
+                    ],
                   ),
                 ],
               ),
@@ -461,6 +481,48 @@ class _SubscriptionCard extends StatelessWidget {
     final target = DateTime(localDate.year, localDate.month, localDate.day);
     if (target == tomorrow) return 'Next delivery: Tomorrow';
     return 'Next delivery: ${_dateFormat.format(localDate)}';
+  }
+}
+
+/// Pill "✎ Edit" button on a subscription card — tonal, so it reads as an
+/// action without competing with the status badge.
+class _EditButton extends StatelessWidget {
+  const _EditButton({required this.subscriptionId, required this.onTap});
+
+  final String subscriptionId;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final primary = Theme.of(context).colorScheme.primary;
+    return Semantics(
+      button: true,
+      label: 'Edit subscription',
+      excludeSemantics: true,
+      child: Material(
+        color: primary.withValues(alpha: 0.1),
+        shape: StadiumBorder(side: BorderSide(color: primary.withValues(alpha: 0.35))),
+        child: InkWell(
+          key: Key('subscription-card-edit-$subscriptionId'),
+          customBorder: const StadiumBorder(),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.edit_outlined, size: 16, color: primary),
+                const SizedBox(width: 4),
+                Text(
+                  'Edit',
+                  style: TextStyle(color: primary, fontSize: 13, fontWeight: FontWeight.w600),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 

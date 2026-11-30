@@ -3,12 +3,10 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:milkful_app/features/auth/bloc/auth_bloc.dart';
-import 'package:milkful_app/features/catalog/data/catalog_repository.dart';
 import 'package:milkful_app/features/catalog/models/category.dart';
 import 'package:milkful_app/features/catalog/models/product.dart';
 import 'package:milkful_app/features/home/presentation/home_screen.dart';
 import 'package:milkful_app/features/onboarding/bloc/registration_bloc.dart';
-import 'package:milkful_app/features/subscriptions/data/subscription_repository.dart';
 import 'package:milkful_app/features/subscriptions/models/schedule.dart';
 import 'package:milkful_app/features/subscriptions/models/subscription_status.dart';
 import 'package:milkful_app/features/subscriptions/models/subscription_view.dart';
@@ -20,6 +18,7 @@ import '../../../fakes/fake_profile_repository.dart';
 import '../../../fakes/fake_registration_repository.dart';
 import '../../../fakes/fake_secure_token_storage.dart';
 import '../../../fakes/fake_subscription_repository.dart';
+import '../../../helpers/home_providers.dart';
 
 const _milk = Category(id: 'milk', name: 'Fresh Milk');
 
@@ -76,17 +75,13 @@ void main() {
     );
     await tester.pumpWidget(
       MultiRepositoryProvider(
-        providers: [
-          RepositoryProvider<CatalogRepository>.value(
-            value: FakeCatalogRepository(
+        providers: homeRepositoryProviders(
+          catalog: FakeCatalogRepository(
               categories: const [_milk],
               productsByCategory: const {'milk': [_buffalo, _cow]},
             ),
-          ),
-          RepositoryProvider<SubscriptionRepository>.value(
-            value: FakeSubscriptionRepository(subscriptions: subscriptions),
-          ),
-        ],
+          subscriptions: FakeSubscriptionRepository(subscriptions: subscriptions),
+        ),
         child: MultiBlocProvider(
           providers: [
             BlocProvider<AuthBloc>.value(value: authBloc),

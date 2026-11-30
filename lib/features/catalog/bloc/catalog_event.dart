@@ -9,18 +9,20 @@ sealed class CatalogEvent extends Equatable {
   List<Object?> get props => [];
 }
 
-/// Fetches categories, then either the first category's products (FR-1) or,
-/// when [showAllByDefault] is set, every product across all categories —
-/// used by the full catalog page (`/catalog`), reached via Home's "View
-/// All", which should land already showing everything rather than one
-/// arbitrary category.
+/// Fetches categories, then shows, in priority order:
+/// - [initialCategoryId]'s products, when it names a real category (Home's
+///   category tiles open `/catalog?category=<id>`);
+/// - every product across all categories, when [showAllByDefault] is set
+///   (the full catalog page, reached via Home's "View All");
+/// - otherwise the first category's products (FR-1).
 class CatalogStarted extends CatalogEvent {
-  const CatalogStarted({this.showAllByDefault = false});
+  const CatalogStarted({this.showAllByDefault = false, this.initialCategoryId});
 
   final bool showAllByDefault;
+  final String? initialCategoryId;
 
   @override
-  List<Object?> get props => [showAllByDefault];
+  List<Object?> get props => [showAllByDefault, initialCategoryId];
 }
 
 /// FR-1: rail tap. Clears any active search/filter so the rail always shows
@@ -68,11 +70,11 @@ class FiltersApplied extends CatalogEvent {
   List<Object?> get props => [filters];
 }
 
-/// FR-7.
+/// FR-7. `null` = back to the default "Relevance" order.
 class SortChanged extends CatalogEvent {
   const SortChanged(this.sort);
 
-  final CatalogSort sort;
+  final CatalogSort? sort;
 
   @override
   List<Object?> get props => [sort];

@@ -16,10 +16,13 @@ import 'widgets/promo_banner.dart';
 /// [CatalogBloc] instance (mirrors Home's previous scoping) and the search
 /// field that used to live in Home's AppBar — [CatalogScreen] itself has
 /// never rendered a search field of its own. Starts with the "All" pill
-/// selected (`showAllByDefault`) rather than one arbitrary category, since
-/// a "View All" tap should actually show everything.
+/// selected rather than one arbitrary category, since a "View All" tap
+/// should actually show everything — or on [initialCategoryId] when opened
+/// from one of Home's category tiles.
 class CatalogPage extends StatefulWidget {
-  const CatalogPage({super.key});
+  const CatalogPage({this.initialCategoryId, super.key});
+
+  final String? initialCategoryId;
 
   @override
   State<CatalogPage> createState() => _CatalogPageState();
@@ -52,9 +55,10 @@ class _CatalogPageState extends State<CatalogPage> {
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
-      create: (context) =>
-          CatalogBloc(repository: context.read())
-            ..add(const CatalogStarted(showAllByDefault: true)),
+      // Started by CatalogScreen's own initState (with showAllByDefault /
+      // initialCategoryId) — dispatching CatalogStarted here too would be
+      // superseded by that one, since the handler is restartable().
+      create: (context) => CatalogBloc(repository: context.read()),
       child: Builder(
         builder: (context) {
           final bloc = context.read<CatalogBloc>();
@@ -115,7 +119,12 @@ class _CatalogPageState extends State<CatalogPage> {
                   PromoBanner(
                     onShopNow: () => bloc.add(const AllProductsSelected()),
                   ),
-                  const Expanded(child: CatalogScreen()),
+                  Expanded(
+                    child: CatalogScreen(
+                      showAllByDefault: true,
+                      initialCategoryId: widget.initialCategoryId,
+                    ),
+                  ),
                 ],
               ),
             ),

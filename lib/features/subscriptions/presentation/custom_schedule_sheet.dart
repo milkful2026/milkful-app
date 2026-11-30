@@ -3,7 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/network/api_client.dart';
 import '../../../core/utils/id_generator.dart';
-import '../../../core/widgets/delivery_slot_chip_row.dart';
+import '../../../core/widgets/morning_delivery_notice.dart';
 import '../../auth/data/profile_repository.dart';
 import '../../catalog/data/catalog_repository.dart';
 import '../../catalog/models/product.dart';
@@ -92,7 +92,7 @@ class _CustomScheduleSheetState extends State<CustomScheduleSheet> {
       if (!mounted) return;
       setState(() {
         _slots = slots;
-        _slotId = slots.firstAvailableId;
+        _slotId = slots.defaultSlotId;
         _slotsStatus = _LoadStatus.loaded;
       });
     } catch (_) {
@@ -194,8 +194,6 @@ class _CustomScheduleSheetState extends State<CustomScheduleSheet> {
               }),
               slotsStatus: _slotsStatus,
               slots: _slots,
-              selectedSlotId: _slotId,
-              onSlotSelected: (id) => setState(() => _slotId = id),
               onBack: () => setState(() => _selectedProduct = null),
               canSubmit: _canSubmit,
               submitting: _submitting,
@@ -288,8 +286,6 @@ class _ScheduleForm extends StatelessWidget {
     required this.onDayToggled,
     required this.slotsStatus,
     required this.slots,
-    required this.selectedSlotId,
-    required this.onSlotSelected,
     required this.onBack,
     required this.canSubmit,
     required this.submitting,
@@ -305,8 +301,6 @@ class _ScheduleForm extends StatelessWidget {
   final void Function(int day, bool selected) onDayToggled;
   final _LoadStatus slotsStatus;
   final List<DeliverySlot> slots;
-  final String? selectedSlotId;
-  final ValueChanged<String> onSlotSelected;
   final VoidCallback onBack;
   final bool canSubmit;
   final bool submitting;
@@ -370,24 +364,14 @@ class _ScheduleForm extends StatelessWidget {
             padding: EdgeInsets.symmetric(vertical: 8),
             child: LinearProgressIndicator(),
           )
-        else if (slotsStatus == _LoadStatus.failed || slots.isEmpty) ...[
-          const Text('Select Delivery Slot'),
-          const SizedBox(height: 8),
+        else if (slotsStatus == _LoadStatus.failed || slots.defaultSlot == null)
           Text(
             "Couldn't load delivery slots for your address",
             key: const Key('custom-schedule-slots-error'),
             style: TextStyle(color: Theme.of(context).colorScheme.error),
-          ),
-        ] else ...[
-          const Text('Select Delivery Slot'),
-          const SizedBox(height: 8),
-          DeliverySlotChipRow(
-            slots: slots,
-            selectedSlotId: selectedSlotId,
-            onSlotSelected: onSlotSelected,
-            keyPrefix: 'custom-schedule-slot',
-          ),
-        ],
+          )
+        else
+          MorningDeliveryNotice(slot: slots.defaultSlot!, keyPrefix: 'custom-schedule-slot'),
         if (submitError != null) ...[
           const SizedBox(height: 16),
           Text(

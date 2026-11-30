@@ -262,4 +262,34 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('profile stub'), findsOneWidget);
   });
+
+  testWidgets('each live subscription card has an Edit button that opens the editor directly', (
+    tester,
+  ) async {
+    repository.subscriptions = [_sub('sub-1')];
+    await pumpSubscriptions(tester);
+
+    final edit = find.byKey(const Key('subscription-card-edit-sub-1'));
+    expect(edit, findsOneWidget);
+    await tester.ensureVisible(edit);
+    await tester.tap(edit);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Edit subscription'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('subscription-edit-quantity-increase')));
+    final submit = find.byKey(const Key('subscription-edit-submit'));
+    await tester.ensureVisible(submit);
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+
+    expect(repository.editCalls, ['sub-1']);
+    expect(find.text('Edit subscription'), findsNothing);
+  });
+
+  testWidgets('a stopped subscription has no Edit button', (tester) async {
+    repository.subscriptions = [_sub('sub-1', status: SubscriptionStatus.stopped)];
+    await pumpSubscriptions(tester);
+
+    expect(find.byKey(const Key('subscription-card-edit-sub-1')), findsNothing);
+  });
 }

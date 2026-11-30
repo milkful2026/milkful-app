@@ -82,5 +82,9 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>Take a photo of your door so our delivery partner can find it.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Choose a photo of your door so our delivery partner can find it.</string>
 </dict>
 </plist>

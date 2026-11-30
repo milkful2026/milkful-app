@@ -8,9 +8,8 @@ import 'catalog_event.dart';
 import 'catalog_state.dart';
 
 class CatalogBloc extends Bloc<CatalogEvent, CatalogState> {
-  CatalogBloc({required CatalogRepository repository})
-      : _repository = repository,
-        super(const CatalogState()) {
+  CatalogBloc({required this._repository})
+      : super(const CatalogState()) {
     on<CatalogStarted>(_onStarted, transformer: restartable());
     // restartable(): each of these can independently trigger a re-fetch, so
     // a rapid category tap / search keystroke / filter change must cancel
@@ -28,7 +27,12 @@ class CatalogBloc extends Bloc<CatalogEvent, CatalogState> {
 
   final CatalogRepository _repository;
 
+  /// The start request, replayed by Retry when categories never loaded —
+  /// so a failed "View All" retries into "All", not the first category.
+  CatalogStarted _start = const CatalogStarted();
+
   Future<void> _onStarted(CatalogStarted event, Emitter<CatalogState> emit) async {
+    _start = event;
     emit(state.copyWith(status: CatalogStatus.loading));
     try {
       final categories = await _repository.getCategories();
@@ -36,7 +40,10 @@ class CatalogBloc extends Bloc<CatalogEvent, CatalogState> {
         emit(state.copyWith(status: CatalogStatus.empty, categories: categories));
         return;
       }
-      if (event.showAllByDefault) {
+      final initial = event.initialCategoryId;
+      if (initial != null && categories.any((c) => c.id == initial)) {
+        emit(state.copyWith(categories: categories, selectedCategoryId: initial, showingAll: false));
+      } else if (event.showAllByDefault) {
         emit(state.copyWith(categories: categories, showingAll: true));
       } else {
         // FR-1: default selection is the first category returned.
@@ -101,13 +108,13 @@ class CatalogBloc extends Bloc<CatalogEvent, CatalogState> {
   }
 
   Future<void> _onSortChanged(SortChanged event, Emitter<CatalogState> emit) async {
-    emit(state.copyWith(sort: event.sort));
+    emit(state.copyWith(sort: event.sort, clearSort: event.sort == null));
     await _fetch(emit);
   }
 
   Future<void> _onRetry(CatalogRetryRequested event, Emitter<CatalogState> emit) async {
     if (state.categories.isEmpty) {
-      await _onStarted(const CatalogStarted(), emit);
+      await _onStarted(_start, emit);
       return;
     }
     await _fetch(emit);
