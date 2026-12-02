@@ -42,11 +42,16 @@ class _FakeCatalogRepository implements CatalogRepository {
   Future<List<Category>> getCategories() async => [];
 
   @override
-  Future<List<Product>> getProducts({required String categoryId}) async => [product];
+  Future<List<Product>> getProducts({required String categoryId}) async => [
+    product,
+  ];
 
   @override
-  Future<List<Product>> search({String? query, CatalogFilters? filters, CatalogSort? sort}) async =>
-      [product];
+  Future<List<Product>> search({
+    String? query,
+    CatalogFilters? filters,
+    CatalogSort? sort,
+  }) async => [product];
 }
 
 class _FakePricingRepository implements PricingRepository {
@@ -109,6 +114,27 @@ class _FakeProfileRepository implements ProfileRepository {
     defaultAddressState: 'Karnataka',
     defaultAddressZoneId: 'zone-1',
   );
+
+  // Profile editing isn't used by this preview.
+  @override
+  Future<UserProfile> updateProfile({required String name, String? email}) =>
+      getMe();
+
+  @override
+  Future<UserProfile> addAddress(
+    AddressInput address, {
+    bool makeDefault = false,
+  }) => getMe();
+
+  @override
+  Future<UserProfile> updateAddress(String addressId, AddressInput address) =>
+      getMe();
+
+  @override
+  Future<UserProfile> deleteAddress(String addressId) => getMe();
+
+  @override
+  Future<UserProfile> setDefaultAddress(String addressId) => getMe();
 }
 
 class _FakeRegistrationRepository implements RegistrationRepository {
@@ -117,7 +143,11 @@ class _FakeRegistrationRepository implements RegistrationRepository {
     required String pincode,
     required double lat,
     required double lng,
-  }) async => const ServiceabilityResult(serviceable: true, zoneId: 'zone-1', zoneName: 'Zone 1');
+  }) async => const ServiceabilityResult(
+    serviceable: true,
+    zoneId: 'zone-1',
+    zoneName: 'Zone 1',
+  );
 
   @override
   Future<List<DeliverySlot>> getDeliverySlots(String zoneId) async => const [
@@ -126,12 +156,13 @@ class _FakeRegistrationRepository implements RegistrationRepository {
   ];
 
   @override
-  Future<RegistrationResult> register(RegistrationDraft draft) async => const RegistrationResult(
-    userId: 'user-1',
-    walletId: 'wallet-1',
-    walletStatus: 'active',
-    defaultAddressId: 'addr-1',
-  );
+  Future<RegistrationResult> register(RegistrationDraft draft) async =>
+      const RegistrationResult(
+        userId: 'user-1',
+        walletId: 'wallet-1',
+        walletStatus: 'active',
+        defaultAddressId: 'addr-1',
+      );
 }
 
 class _FakeSubscriptionRepository implements SubscriptionRepository {
@@ -139,7 +170,8 @@ class _FakeSubscriptionRepository implements SubscriptionRepository {
   Future<List<SubscriptionView>> list() async => const [];
 
   @override
-  Future<SubscriptionView> get(String id) async => throw UnimplementedError('preview only');
+  Future<SubscriptionView> get(String id) async =>
+      throw UnimplementedError('preview only');
 
   @override
   Future<SubscriptionView> create({
@@ -170,7 +202,11 @@ class _FakeSubscriptionRepository implements SubscriptionRepository {
   Future<void> skip(String id, DateTime date) async {}
 
   @override
-  Future<DateTime?> edit(String id, {int? quantity, Schedule? schedule}) async => null;
+  Future<DateTime?> edit(
+    String id, {
+    int? quantity,
+    Schedule? schedule,
+  }) async => null;
 }
 
 const _cowMilk = Product(
@@ -192,7 +228,8 @@ void main() {
     routes: [
       GoRoute(
         path: '/product/:productId',
-        builder: (context, state) => const ProductConfigScreen(product: _cowMilk),
+        builder: (context, state) =>
+            const ProductConfigScreen(product: _cowMilk),
       ),
     ],
   );
@@ -200,13 +237,25 @@ void main() {
   runApp(
     MultiRepositoryProvider(
       providers: [
-        RepositoryProvider<CatalogRepository>.value(value: _FakeCatalogRepository(_cowMilk)),
-        RepositoryProvider<PricingRepository>.value(value: _FakePricingRepository()),
+        RepositoryProvider<CatalogRepository>.value(
+          value: _FakeCatalogRepository(_cowMilk),
+        ),
+        RepositoryProvider<PricingRepository>.value(
+          value: _FakePricingRepository(),
+        ),
         RepositoryProvider<CartRepository>.value(value: _FakeCartRepository()),
-        RepositoryProvider<WalletBalanceRepository>.value(value: _FakeWalletBalanceRepository()),
-        RepositoryProvider<ProfileRepository>.value(value: _FakeProfileRepository()),
-        RepositoryProvider<RegistrationRepository>.value(value: _FakeRegistrationRepository()),
-        RepositoryProvider<SubscriptionRepository>.value(value: _FakeSubscriptionRepository()),
+        RepositoryProvider<WalletBalanceRepository>.value(
+          value: _FakeWalletBalanceRepository(),
+        ),
+        RepositoryProvider<ProfileRepository>.value(
+          value: _FakeProfileRepository(),
+        ),
+        RepositoryProvider<RegistrationRepository>.value(
+          value: _FakeRegistrationRepository(),
+        ),
+        RepositoryProvider<SubscriptionRepository>.value(
+          value: _FakeSubscriptionRepository(),
+        ),
       ],
       child: MaterialApp.router(theme: AppTheme.light, routerConfig: router),
     ),
