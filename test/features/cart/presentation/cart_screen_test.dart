@@ -660,4 +660,83 @@ void main() {
 
     expect(cartRepository.removeItemRequests, contains('li-1'));
   });
+  testWidgets('OUT_OF_STOCK: a product split over two lines shares its stock '
+      'instead of each line claiming all of it', (tester) async {
+    cartRepository = FakeCartRepository(
+      getCartResult: CartView(
+        items: [
+          const CartLineItem(
+            id: 'li-1',
+            productId: 'cow-milk',
+            quantity: 1,
+            frequency: Frequency.oneTime,
+            addedAt: '2026-08-31T10:00:00.000Z',
+          ),
+          const CartLineItem(
+            id: 'li-4',
+            productId: 'cow-milk',
+            quantity: 1,
+            frequency: Frequency.oneTime,
+            addedAt: '2026-08-31T10:05:00.000Z',
+          ),
+          _dailyLine,
+        ],
+        cartVersion: 3,
+        quote: _quote,
+        payNowQuote: _payNow,
+        perDeliveryQuote: _perDelivery,
+      ),
+    );
+    checkoutRepository.outcomes.add(outOfStock(requested: 2, available: 1));
+
+    await pumpCart(tester);
+    await tester.tap(find.byKey(const Key('cart-checkout-cta')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Review cart'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('cart-item-error-li-1')), findsNothing,
+        reason: 'the first line fits in the 1 left');
+    expect(find.byKey(const Key('cart-item-error-li-4')), findsOneWidget);
+    expect(find.text('Only 1 left. Reduce the quantity'), findsNothing);
+  });
+
+  testWidgets('OUT_OF_STOCK: "Update cart" on a split product removes only the '
+      'line past the stock', (tester) async {
+    cartRepository = FakeCartRepository(
+      getCartResult: CartView(
+        items: [
+          const CartLineItem(
+            id: 'li-1',
+            productId: 'cow-milk',
+            quantity: 2,
+            frequency: Frequency.oneTime,
+            addedAt: '2026-08-31T10:00:00.000Z',
+          ),
+          const CartLineItem(
+            id: 'li-4',
+            productId: 'cow-milk',
+            quantity: 1,
+            frequency: Frequency.oneTime,
+            addedAt: '2026-08-31T10:05:00.000Z',
+          ),
+          _dailyLine,
+        ],
+        cartVersion: 3,
+        quote: _quote,
+        payNowQuote: _payNow,
+        perDeliveryQuote: _perDelivery,
+      ),
+    );
+    checkoutRepository.outcomes.add(outOfStock(requested: 3, available: 2));
+
+    await pumpCart(tester);
+    await tester.tap(find.byKey(const Key('cart-checkout-cta')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('cart-out-of-stock-fix')));
+    await tester.pumpAndSettle();
+
+    expect(cartRepository.removeItemRequests, ['li-4']);
+    expect(cartRepository.updateItemRequests, isEmpty, reason: 'li-1 already fits');
+  });
 }

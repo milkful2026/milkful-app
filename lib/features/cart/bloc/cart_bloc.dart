@@ -43,10 +43,21 @@ class CartBloc extends Bloc<CartEvent, CartState> {
     // means editing one row would abort another row's write mid-flight and
     // run its revert/error handling on a dead `Emitter` (a silent no-op).
     // Serializing keeps every write's outcome observable.
-    on<QuantityWriteRequested>(_onQuantityWriteRequested, transformer: sequential());
+    //
+    // Quantity writes and removals share ONE queue (a common event base
+    // type): separate `sequential()` handlers would each serialize only
+    // their own type, so a removal could race a quantity write at the same
+    // `cartVersion` and the later `PUT /cart` could resurrect the removed
+    // line (MA-37 'Update cart' sends both kinds back to back).
+    on<CartWriteEvent>(
+      (event, emit) => switch (event) {
+        QuantityWriteRequested() => _onQuantityWriteRequested(event, emit),
+        ItemRemoveConfirmed() => _onItemRemoveConfirmed(event, emit),
+      },
+      transformer: sequential(),
+    );
     on<ItemRemoveRequested>(_onItemRemoveRequested);
     on<ItemRemoveCancelled>(_onItemRemoveCancelled);
-    on<ItemRemoveConfirmed>(_onItemRemoveConfirmed, transformer: sequential());
     // `droppable`: a second tap while one Confirm is running is ignored
     // outright (the button is disabled too; this is the belt to its braces).
     on<CheckoutRequested>(_onCheckoutRequested, transformer: droppable());
@@ -230,15 +241,16 @@ class CartBloc extends Bloc<CartEvent, CartState> {
     if (unsent.length != state.unsentQuantityEdits.length) {
       emit(state.copyWith(unsentQuantityEdits: unsent));
     }
+    if (state.isCartLocked) return;
+    final targetExists = state.items.any((v) => v.lineItem.id == event.lineItemId);
+    if (!targetExists) return;
     // MA-37: an out-of-stock mark clears once the line asks for no more
-    // than is available (the next Confirm re-checks it for real).
+    // than its share of what's available (the next Confirm re-checks it for
+    // real). Done after the guards so a dropped edit keeps its warning.
     final stockMark = outOfStockAvailable(state.lineErrors[event.lineItemId]);
     if (stockMark != null && event.quantity <= stockMark) {
       emit(state.copyWith(lineErrors: {...state.lineErrors}..remove(event.lineItemId)));
     }
-    if (state.isCartLocked) return;
-    final targetExists = state.items.any((v) => v.lineItem.id == event.lineItemId);
-    if (!targetExists) return;
 
     final originalItems = state.items;
     final optimisticItems = state.items
@@ -494,13 +506,35 @@ class CartBloc extends Bloc<CartEvent, CartState> {
     emit(state.copyWith(clearCheckoutFailure: true));
   }
 
-  /// One-time lines of a short product -> `OUT_OF_STOCK:<available>`.
-  /// Subscription lines aren't reserved at checkout, so never marked.
-  Map<String, String> _outOfStockLineErrors(OutOfStock failure) => {
-    for (final view in state.items)
-      if (!view.lineItem.frequency.isSubscription &&
-          failure.availableFor(view.lineItem.productId) != null)
-        view.lineItem.id: '$outOfStockReason:${failure.availableFor(view.lineItem.productId)}',
+  /// One-time lines of a short product that ask for more than their share
+  /// -> `OUT_OF_STOCK:<share>`. A product's available count is spread over
+  /// its one-time lines in cart order (the same split 'Update cart' uses),
+  /// so two lines can't each claim the whole count. Subscription lines
+  /// aren't reserved at checkout, so never marked.
+  Map<String, String> _outOfStockLineErrors(OutOfStock failure) {
+    final shares = outOfStockShares(state.items.map((v) => v.lineItem), failure);
+    return {
+      for (final view in state.items)
+        if (shares[view.lineItem.id] case final share?)
+          if (view.lineItem.quantity > share) view.lineItem.id: '$outOfStockReason:$share',
+    };
+  }
+}
+
+/// MA-37 — each one-time line of a short product -> how many it may keep,
+/// filling lines in the given order until the product's available count is
+/// used up. Lines of products not in [failure] are absent.
+Map<String, int> outOfStockShares(Iterable<CartLineItem> lines, OutOfStock failure) {
+  final remaining = {for (final item in failure.items) item.productId: item.available};
+  return {
+    for (final line in lines)
+      if (!line.frequency.isSubscription)
+        if (remaining[line.productId] case final left?)
+          line.id: () {
+            final keep = line.quantity < left ? line.quantity : left;
+            remaining[line.productId] = left - keep;
+            return keep;
+          }(),
   };
 }
 

@@ -210,6 +210,42 @@ void main() {
       expect(failure.availableFor('cow-milk'), isNull);
     });
 
+    test('OUT_OF_STOCK skips entries without a productId or available count', () {
+      final failure = map(
+        'OUT_OF_STOCK',
+        status: 409,
+        details: {
+          'items': [
+            {'productId': 'cow-milk', 'requested': 3},
+            {'requested': 2, 'available': 1},
+            {'productId': null, 'available': 1},
+            {'productId': 'spinach', 'requested': 4, 'available': 3},
+          ],
+        },
+      );
+
+      expect(
+        failure,
+        const OutOfStock([StockShortfall(productId: 'spinach', requested: 4, available: 3)]),
+      );
+      expect((failure as OutOfStock).availableFor('cow-milk'), isNull,
+          reason: 'a missing count must never read as sold out');
+    });
+
+    test('OUT_OF_STOCK with no usable entry falls back to the generic failure', () {
+      final failure = map(
+        'OUT_OF_STOCK',
+        status: 409,
+        details: {
+          'items': [
+            {'productId': 'cow-milk', 'requested': 3},
+          ],
+        },
+      );
+
+      expect(failure, isA<Unexpected>());
+    });
+
     test('anything that may still be finishing keeps the key', () {
       expect(map('CHECKOUT_INCOMPLETE', status: 503).clearsKey, isFalse);
       expect(map('DEPENDENCY_UNAVAILABLE', status: 503).clearsKey, isFalse);

@@ -233,9 +233,8 @@ class _CartViewState extends State<_CartView> {
   /// (spread across the product's lines in cart order).
   Future<void> _showOutOfStockDialog(BuildContext context, OutOfStock failure) async {
     final bloc = context.read<CartBloc>();
-    final items = bloc.state.items;
     String nameOf(String productId) {
-      for (final view in items) {
+      for (final view in bloc.state.items) {
         if (view.lineItem.productId == productId) return view.product?.name ?? productId;
       }
       return productId;
@@ -278,18 +277,27 @@ class _CartViewState extends State<_CartView> {
         ],
       ),
     );
-    if (fix != true) return;
-    final remaining = {for (final item in failure.items) item.productId: item.available};
-    for (final view in items) {
-      final productId = view.lineItem.productId;
-      final left = remaining[productId];
-      if (left == null || view.lineItem.frequency.isSubscription) continue;
-      final keep = view.lineItem.quantity < left ? view.lineItem.quantity : left;
-      remaining[productId] = left - keep;
+    if (fix != true || !mounted) return;
+    // Read the cart again now: the CartRefreshRequested the bloc started
+    // on OutOfStock may have landed while the dialog was open. Quantities
+    // include any stepper edit still waiting on its debounce timer, which
+    // is cancelled when this write replaces it, so it can't overwrite the fix. The bloc
+    // runs the resulting writes one at a time, each on the latest cart.
+    final current = [
+      for (final view in bloc.state.items)
+        view.lineItem.copyWith(quantity: _quantityFor(view)),
+    ];
+    final shares = outOfStockShares(current, failure);
+    for (final line in current) {
+      final keep = shares[line.id];
+      if (keep == null || keep == line.quantity) continue;
       if (keep == 0) {
-        bloc.add(ItemRemoveConfirmed(lineItemId: view.lineItem.id));
-      } else if (keep != view.lineItem.quantity) {
-        bloc.add(QuantityWriteRequested(lineItemId: view.lineItem.id, quantity: keep));
+        // A still-pending timer for this line is left to fire: its write
+        // finds the line gone and only clears the unsent-edit flag.
+        bloc.add(ItemRemoveConfirmed(lineItemId: line.id));
+      } else {
+        _debounceTimers.remove(line.id)?.cancel();
+        bloc.add(QuantityWriteRequested(lineItemId: line.id, quantity: keep));
       }
     }
   }

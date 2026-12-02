@@ -14,7 +14,13 @@ class CartStarted extends CartEvent {
 /// Dispatched by [CartScreen]'s own debounce `Timer` (MA-123 FR-4, same
 /// screen-owns-the-`Timer` pattern as `catalog_page.dart`'s search field) —
 /// not fired on every stepper tap directly.
-class QuantityWriteRequested extends CartEvent {
+/// A write to `PUT /cart`. All of them run through one sequential queue in
+/// [CartBloc] so each starts from the cart the previous one left behind.
+sealed class CartWriteEvent extends CartEvent {
+  const CartWriteEvent();
+}
+
+class QuantityWriteRequested extends CartWriteEvent {
   const QuantityWriteRequested({required this.lineItemId, required this.quantity});
 
   final String lineItemId;
@@ -52,7 +58,7 @@ class ItemRemoveCancelled extends CartEvent {
   const ItemRemoveCancelled();
 }
 
-class ItemRemoveConfirmed extends CartEvent {
+class ItemRemoveConfirmed extends CartWriteEvent {
   const ItemRemoveConfirmed({required this.lineItemId});
 
   final String lineItemId;

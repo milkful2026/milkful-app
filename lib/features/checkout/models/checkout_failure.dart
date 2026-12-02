@@ -34,16 +34,23 @@ sealed class CheckoutFailure extends Equatable {
       case 'DELIVERY_ADDRESS_UNKNOWN':
         return const AddressUnknown();
       case 'OUT_OF_STOCK':
-        final items = (details['items'] as List<dynamic>? ?? const [])
-            .whereType<Map<String, dynamic>>();
-        return OutOfStock([
-          for (final item in items)
-            StockShortfall(
-              productId: item['productId'] as String,
-              requested: (item['requested'] as num?)?.toInt() ?? 0,
-              available: (item['available'] as num?)?.toInt() ?? 0,
-            ),
-        ]);
+        // An entry without a productId or an available count can't be
+        // acted on: never guess "sold out" (that would make 'Update cart'
+        // delete the user's lines). Nothing usable -> generic failure.
+        final shortfalls = [
+          for (final item in (details['items'] as List<dynamic>? ?? const [])
+              .whereType<Map<String, dynamic>>())
+            if ((item['productId'], item['available'])
+                case (final String productId, final num available)
+                when productId.isNotEmpty && available >= 0)
+              StockShortfall(
+                productId: productId,
+                requested: (item['requested'] as num?)?.toInt() ?? 0,
+                available: available.toInt(),
+              ),
+        ];
+        if (shortfalls.isNotEmpty) return OutOfStock(shortfalls);
+        return Unexpected(e.message);
     }
     // CHECKOUT_INCOMPLETE, DEPENDENCY_UNAVAILABLE, any other 5xx, and
     // transport failures: the checkout may be mid-way server-side, so the
