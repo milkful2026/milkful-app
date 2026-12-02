@@ -68,6 +68,10 @@ void main() {
     });
 
     Future<void> pump(WidgetTester tester) async {
+      // Tall enough to lay out every row (the list builds lazily).
+      tester.view.physicalSize = const Size(800, 2000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
       Widget stub(GoRouterState s) {
         visited.add(s.uri.toString());
         return Scaffold(body: Text('stub ${s.uri}'));
@@ -78,6 +82,8 @@ void main() {
         routes: [
           GoRoute(path: '/profile', builder: (_, _) => const ProfileScreen()),
           for (final path in [
+            '/profile/edit',
+            '/profile/addresses',
             '/orders',
             '/subscriptions',
             '/wallet/transactions',
@@ -105,6 +111,9 @@ void main() {
         'My Subscription',
         'Manage',
         'My Orders',
+        'ACCOUNT',
+        'Edit Profile',
+        'My Addresses',
         'FINANCIALS',
         'Transactions',
       ]) {
@@ -136,6 +145,21 @@ void main() {
       await tester.tap(find.byKey(const Key('profile.row.subscription')));
       await tester.pumpAndSettle();
       expect(visited.last, '/subscriptions');
+    });
+
+    testWidgets('account rows open Edit Profile and My Addresses', (
+      tester,
+    ) async {
+      await pump(tester);
+      await tester.tap(find.byKey(const Key('profile.row.editProfile')));
+      await tester.pumpAndSettle();
+      expect(visited.last, '/profile/edit');
+
+      GoRouter.of(tester.element(find.textContaining('stub'))).pop();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('profile.row.addresses')));
+      await tester.pumpAndSettle();
+      expect(visited.last, '/profile/addresses');
     });
 
     testWidgets('a header failure never blocks the rows', (tester) async {

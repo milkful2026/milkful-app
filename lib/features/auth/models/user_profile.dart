@@ -13,6 +13,8 @@ class UserProfile extends Equatable {
     this.defaultAddressState,
     this.defaultAddressZoneId,
     this.defaultAddress,
+    this.email,
+    this.addresses = const [],
   });
 
   final String userId;
@@ -37,6 +39,13 @@ class UserProfile extends Equatable {
   /// screen's delivery card reads this (MA-137 FR-6).
   final DeliveryAddress? defaultAddress;
 
+  /// Optional; editable from Edit Profile. Null when not set, or from a
+  /// User Service that predates profile editing.
+  final String? email;
+
+  /// Every saved address, default first (empty from an older backend).
+  final List<DeliveryAddress> addresses;
+
   factory UserProfile.fromJson(Map<String, dynamic> json) => UserProfile(
     userId: json['userId'] as String,
     name: json['name'] as String,
@@ -46,8 +55,15 @@ class UserProfile extends Equatable {
     defaultAddressState: json['defaultAddressState'] as String?,
     defaultAddressZoneId: json['defaultAddressZoneId'] as String?,
     defaultAddress: json['defaultAddress'] is Map<String, dynamic>
-        ? DeliveryAddress.fromJson(json['defaultAddress'] as Map<String, dynamic>)
+        ? DeliveryAddress.fromJson(
+            json['defaultAddress'] as Map<String, dynamic>,
+          )
         : null,
+    email: json['email'] as String?,
+    addresses: (json['addresses'] as List<dynamic>? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(DeliveryAddress.fromJson)
+        .toList(),
   );
 
   @override
@@ -60,5 +76,7 @@ class UserProfile extends Equatable {
     defaultAddressState,
     defaultAddressZoneId,
     defaultAddress,
+    email,
+    addresses,
   ];
 }

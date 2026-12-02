@@ -24,6 +24,10 @@ import '../../features/orders/models/order_entry.dart';
 import '../../features/orders/presentation/my_orders_screen.dart';
 import '../../features/orders/presentation/order_detail_screen.dart';
 import '../../features/orders/presentation/scheduled_delivery_screen.dart';
+import '../../features/auth/models/delivery_address.dart';
+import '../../features/profile/presentation/address_form_screen.dart';
+import '../../features/profile/presentation/addresses_screen.dart';
+import '../../features/profile/presentation/edit_profile_screen.dart';
 import '../../features/profile/presentation/profile_screen.dart';
 import '../../features/subscriptions/presentation/subscriptions_screen.dart';
 import '../../features/wallet/presentation/wallet_coming_soon.dart';
@@ -78,10 +82,13 @@ GoRouter buildAppRouter(AuthBloc authBloc) {
       if (authState is AuthAuthenticated && path == '/') {
         return '/home';
       }
-      if (authState is AuthNeedsRegistration && (path == '/' || path == '/home')) {
+      if (authState is AuthNeedsRegistration &&
+          (path == '/' || path == '/home')) {
         return '/address';
       }
-      if (path == '/home' && authState is! AuthAuthenticated && authState is! AuthBootstrapping) {
+      if (path == '/home' &&
+          authState is! AuthAuthenticated &&
+          authState is! AuthBootstrapping) {
         return '/';
       }
       return null;
@@ -92,15 +99,27 @@ GoRouter buildAppRouter(AuthBloc authBloc) {
       // second route to the same merged Welcome+Signup screen (see
       // welcome_screen.dart's own doc comment) rather than touching
       // login_screen.dart/login_screen_test.dart.
-      GoRoute(path: '/signup', builder: (context, state) => const WelcomeScreen()),
+      GoRoute(
+        path: '/signup',
+        builder: (context, state) => const WelcomeScreen(),
+      ),
       GoRoute(path: '/otp', builder: (context, state) => const OtpScreen()),
-      GoRoute(path: '/address', builder: (context, state) => const AddressScreen()),
+      GoRoute(
+        path: '/address',
+        builder: (context, state) => const AddressScreen(),
+      ),
       GoRoute(path: '/login', builder: (context, state) => const LoginScreen()),
-      GoRoute(path: '/login/otp', builder: (context, state) => const LoginOtpScreen()),
+      GoRoute(
+        path: '/login/otp',
+        builder: (context, state) => const LoginOtpScreen(),
+      ),
       GoRoute(path: '/home', builder: (context, state) => const HomeScreen()),
       // Opened from the avatar at the top left of Home.
       GoRoute(path: '/menu', builder: (context, state) => const MenuScreen()),
-      GoRoute(path: '/account', builder: (context, state) => const AccountPreferencesScreen()),
+      GoRoute(
+        path: '/account',
+        builder: (context, state) => const AccountPreferencesScreen(),
+      ),
       // Terms and Conditions / Privacy Policy — opened from Welcome's footer
       // (before sign-in, so deliberately outside the redirect guard) and
       // from Profile. Presented as a full-screen dialog (slides up, "Cancel"
@@ -108,7 +127,9 @@ GoRouter buildAppRouter(AuthBloc authBloc) {
       GoRoute(
         path: '/legal/:document',
         redirect: (context, state) =>
-            LegalDocumentType.fromSlug(state.pathParameters['document']) == null ? '/' : null,
+            LegalDocumentType.fromSlug(state.pathParameters['document']) == null
+            ? '/'
+            : null,
         pageBuilder: (context, state) => MaterialPage(
           key: state.pageKey,
           fullscreenDialog: true,
@@ -123,8 +144,9 @@ GoRouter buildAppRouter(AuthBloc authBloc) {
       // wired into the auth redirect guard above.
       GoRoute(
         path: '/catalog',
-        builder: (context, state) =>
-            CatalogPage(initialCategoryId: state.uri.queryParameters['category']),
+        builder: (context, state) => CatalogPage(
+          initialCategoryId: state.uri.queryParameters['category'],
+        ),
       ),
       // MA-123. Reached from Home's cart FAB — no `extra:` payload, since
       // the screen always fetches its own state fresh from Cart Service
@@ -147,7 +169,10 @@ GoRouter buildAppRouter(AuthBloc authBloc) {
           final initialFrequency = state.uri.queryParameters['plan'] == 'daily'
               ? Frequency.daily
               : Frequency.oneTime;
-          return ProductConfigScreen(product: product, initialFrequency: initialFrequency);
+          return ProductConfigScreen(
+            product: product,
+            initialFrequency: initialFrequency,
+          );
         },
       ),
       // MA-125 FR-1. A top-level `go` destination off the bottom nav, like
@@ -155,23 +180,53 @@ GoRouter buildAppRouter(AuthBloc authBloc) {
       // are reachable from this build.
       GoRoute(
         path: '/wallet',
-        builder: (context, state) =>
-            AppConfig.walletEnabled ? const WalletScreen() : const WalletComingSoon(),
+        builder: (context, state) => AppConfig.walletEnabled
+            ? const WalletScreen()
+            : const WalletComingSoon(),
       ),
       // MA-149. Reached from the Wallet screen's Passbook button and "View All
       // Transactions" link, and Profile's Transactions row; behind the same
       // `WALLET_ENABLED` gate as `/wallet`.
       GoRoute(
         path: '/wallet/transactions',
-        builder: (context, state) =>
-            AppConfig.walletEnabled ? const TransactionHistoryScreen() : const WalletComingSoon(),
+        builder: (context, state) => AppConfig.walletEnabled
+            ? const TransactionHistoryScreen()
+            : const WalletComingSoon(),
       ),
       // MA-133 FR-1. A top-level `go` destination off the bottom nav, like
       // `/wallet` — no feature flag (unlike `/wallet`'s `walletEnabled`),
       // ships live once merged per MA-133 §4 FR-1's own decision.
-      GoRoute(path: '/subscriptions', builder: (context, state) => const SubscriptionsScreen()),
+      GoRoute(
+        path: '/subscriptions',
+        builder: (context, state) => const SubscriptionsScreen(),
+      ),
       // MA-147. The Profile tab's destination (was a stub on every bar).
-      GoRoute(path: '/profile', builder: (context, state) => const ProfileScreen()),
+      GoRoute(
+        path: '/profile',
+        builder: (context, state) => const ProfileScreen(),
+      ),
+      // Profile editing: name/email (never mobile) and addresses.
+      GoRoute(
+        path: '/profile/edit',
+        builder: (context, state) => const EditProfileScreen(),
+      ),
+      GoRoute(
+        path: '/profile/addresses',
+        builder: (context, state) => const AddressesScreen(),
+      ),
+      GoRoute(
+        path: '/profile/addresses/new',
+        builder: (context, state) => const AddressFormScreen(),
+      ),
+      // The address to edit comes in as `extra` from My Addresses; without
+      // it (e.g. a cold deep link) fall back to the list.
+      GoRoute(
+        path: '/profile/addresses/:addressId/edit',
+        redirect: (context, state) =>
+            state.extra is DeliveryAddress ? null : '/profile/addresses',
+        builder: (context, state) =>
+            AddressFormScreen(existing: state.extra! as DeliveryAddress),
+      ),
       // MA-137 FR-10. Reached with `go` from Review Cart once a checkout
       // completes; a deep link or restored route has no `extra` to show,
       // so it falls back to Home rather than crashing.
@@ -184,7 +239,10 @@ GoRouter buildAppRouter(AuthBloc authBloc) {
         },
       ),
       // MA-145. Pushed from Profile's My Orders row (MA-147).
-      GoRoute(path: '/orders', builder: (context, state) => const MyOrdersScreen()),
+      GoRoute(
+        path: '/orders',
+        builder: (context, state) => const MyOrdersScreen(),
+      ),
       // MA-146. Declared before `/orders/:orderId` so "scheduled" is never
       // read as an order id. `extra` is the list's ScheduledEntry; a deep
       // link or restart has none, and the screen fetches by id instead.
@@ -192,7 +250,9 @@ GoRouter buildAppRouter(AuthBloc authBloc) {
         path: '/orders/scheduled/:subscriptionId',
         builder: (context, state) => ScheduledDeliveryScreen(
           subscriptionId: state.pathParameters['subscriptionId']!,
-          entry: state.extra is ScheduledEntry ? state.extra as ScheduledEntry : null,
+          entry: state.extra is ScheduledEntry
+              ? state.extra as ScheduledEntry
+              : null,
         ),
       ),
       GoRoute(

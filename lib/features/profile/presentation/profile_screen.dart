@@ -25,45 +25,69 @@ class ProfileScreen extends StatelessWidget {
           automaticallyImplyLeading: false,
         ),
         bottomNavigationBar: const _ProfileBottomNav(),
-        body: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-          children: [
-            const _Header(),
-            const SizedBox(height: 16),
-            _SubscriptionHeroRow(onTap: () => context.go('/subscriptions')),
-            const SizedBox(height: 12),
-            _ProfileRow(
-              key: const Key('profile.row.orders'),
-              icon: Icons.inventory_2_outlined,
-              label: 'My Orders',
-              onTap: () => context.push('/orders'),
-            ),
-            const SizedBox(height: 20),
-            const _SectionLabel('FINANCIALS'),
-            const SizedBox(height: 8),
-            _ProfileRow(
-              key: const Key('profile.row.transactions'),
-              icon: Icons.receipt_long_outlined,
-              label: 'Transactions',
-              onTap: () => context.push('/wallet/transactions'),
-            ),
-            const SizedBox(height: 20),
-            const _SectionLabel('LEGAL'),
-            const SizedBox(height: 8),
-            _ProfileRow(
-              key: const Key('profile.row.terms'),
-              icon: Icons.description_outlined,
-              label: 'Terms & Conditions',
-              onTap: () => context.push('/legal/terms'),
-            ),
-            const SizedBox(height: 12),
-            _ProfileRow(
-              key: const Key('profile.row.privacy'),
-              icon: Icons.privacy_tip_outlined,
-              label: 'Privacy Policy',
-              onTap: () => context.push('/legal/privacy'),
-            ),
-          ],
+        // Builder: the rows below need the ProfileHeaderCubit created above
+        // to reload the header after an edit.
+        body: Builder(
+          builder: (context) => ListView(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+            children: [
+              const _Header(),
+              const SizedBox(height: 16),
+              _SubscriptionHeroRow(onTap: () => context.go('/subscriptions')),
+              const SizedBox(height: 12),
+              _ProfileRow(
+                key: const Key('profile.row.orders'),
+                icon: Icons.inventory_2_outlined,
+                label: 'My Orders',
+                onTap: () => context.push('/orders'),
+              ),
+              const SizedBox(height: 20),
+              const _SectionLabel('ACCOUNT'),
+              const SizedBox(height: 8),
+              _ProfileRow(
+                key: const Key('profile.row.editProfile'),
+                icon: Icons.person_outline,
+                label: 'Edit Profile',
+                onTap: () async {
+                  final cubit = context.read<ProfileHeaderCubit>();
+                  final changed = await context.push<bool>('/profile/edit');
+                  if (changed == true) await cubit.load();
+                },
+              ),
+              const SizedBox(height: 12),
+              _ProfileRow(
+                key: const Key('profile.row.addresses'),
+                icon: Icons.location_on_outlined,
+                label: 'My Addresses',
+                onTap: () => context.push('/profile/addresses'),
+              ),
+              const SizedBox(height: 20),
+              const _SectionLabel('FINANCIALS'),
+              const SizedBox(height: 8),
+              _ProfileRow(
+                key: const Key('profile.row.transactions'),
+                icon: Icons.receipt_long_outlined,
+                label: 'Transactions',
+                onTap: () => context.push('/wallet/transactions'),
+              ),
+              const SizedBox(height: 20),
+              const _SectionLabel('LEGAL'),
+              const SizedBox(height: 8),
+              _ProfileRow(
+                key: const Key('profile.row.terms'),
+                icon: Icons.description_outlined,
+                label: 'Terms & Conditions',
+                onTap: () => context.push('/legal/terms'),
+              ),
+              const SizedBox(height: 12),
+              _ProfileRow(
+                key: const Key('profile.row.privacy'),
+                icon: Icons.privacy_tip_outlined,
+                label: 'Privacy Policy',
+                onTap: () => context.push('/legal/privacy'),
+              ),
+            ],
+          ),
         ),
       ),
     );
