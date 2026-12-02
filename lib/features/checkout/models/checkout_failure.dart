@@ -33,6 +33,24 @@ sealed class CheckoutFailure extends Equatable {
         });
       case 'DELIVERY_ADDRESS_UNKNOWN':
         return const AddressUnknown();
+      case 'OUT_OF_STOCK':
+        // An entry without a productId or an available count can't be
+        // acted on: never guess "sold out" (that would make 'Update cart'
+        // delete the user's lines). Nothing usable -> generic failure.
+        final shortfalls = [
+          for (final item in (details['items'] as List<dynamic>? ?? const [])
+              .whereType<Map<String, dynamic>>())
+            if ((item['productId'], item['available'])
+                case (final String productId, final num available)
+                when productId.isNotEmpty && available >= 0)
+              StockShortfall(
+                productId: productId,
+                requested: (item['requested'] as num?)?.toInt() ?? 0,
+                available: available.toInt(),
+              ),
+        ];
+        if (shortfalls.isNotEmpty) return OutOfStock(shortfalls);
+        return Unexpected(e.message);
     }
     // CHECKOUT_INCOMPLETE, DEPENDENCY_UNAVAILABLE, any other 5xx, and
     // transport failures: the checkout may be mid-way server-side, so the
@@ -93,6 +111,38 @@ class LineInvalid extends CheckoutFailure {
 
   @override
   List<Object?> get props => [reasonsByLineId];
+}
+
+/// MA-37 — Order couldn't reserve stock for some one-time lines (only
+/// returned while the backend's `ma-37-inventory-integration` flag is on).
+/// Nothing was charged and the cart is untouched.
+class OutOfStock extends CheckoutFailure {
+  const OutOfStock(this.items);
+
+  final List<StockShortfall> items;
+
+  int? availableFor(String productId) {
+    for (final item in items) {
+      if (item.productId == productId) return item.available;
+    }
+    return null;
+  }
+
+  @override
+  List<Object?> get props => [items];
+}
+
+class StockShortfall extends Equatable {
+  const StockShortfall({required this.productId, required this.requested, required this.available});
+
+  final String productId;
+  final int requested;
+
+  /// How many can still be ordered right now (0 = sold out).
+  final int available;
+
+  @override
+  List<Object?> get props => [productId, requested, available];
 }
 
 class AddressUnknown extends CheckoutFailure {

@@ -1177,6 +1177,16 @@ class _ProductCardState extends State<_ProductCard> {
     final subscribed = context.select<HomeSubscriptionsCubit, bool>(
       (cubit) => cubit.state.any((s) => s.productId == product.id),
     );
+    // MA-37: same stock treatment as the catalog page — the card stays
+    // tappable, but Add (and starting a subscription) waits for stock.
+    final inStock = product.stockState == StockState.inStock;
+    final stockLabel = switch (product.stockState) {
+      StockState.inStock => null,
+      StockState.outOfStock => 'Out of stock',
+      StockState.availableFrom => product.availableFrom == null
+          ? 'Available soon'
+          : 'Available from ${DateFormat('d MMM').format(product.availableFrom!)}',
+    };
     return Container(
       key: Key('${widget.keyPrefix}-card-${product.id}'),
       width: 200,
@@ -1199,7 +1209,9 @@ class _ProductCardState extends State<_ProductCard> {
                 child: SizedBox(
                   height: 100,
                   width: double.infinity,
-                  child: product.imageUrl != null
+                  child: Opacity(
+                    opacity: inStock ? 1 : 0.55,
+                    child: product.imageUrl != null
                       ? Image.network(
                           product.imageUrl!,
                           fit: BoxFit.cover,
@@ -1210,8 +1222,35 @@ class _ProductCardState extends State<_ProductCard> {
                           fit: BoxFit.cover,
                           errorBuilder: (context, error, stackTrace) => _imageFallback(theme),
                         ),
+                  ),
                 ),
               ),
+              if (stockLabel != null)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: ClipRRect(
+                    borderRadius: const BorderRadius.vertical(bottom: Radius.circular(14)),
+                    child: Container(
+                      key: Key('${widget.keyPrefix}-stock-badge-${product.id}'),
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      color: Colors.black.withValues(alpha: 0.65),
+                      child: Text(
+                        stockLabel.toUpperCase(),
+                        textAlign: TextAlign.center,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.4,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               if (product.tag != null)
                 Positioned(
                   top: 6,
@@ -1256,12 +1295,22 @@ class _ProductCardState extends State<_ProductCard> {
                 ),
               ),
               FilledButton(
+                key: Key('${widget.keyPrefix}-add-${product.id}'),
                 // MA-23: opens the same product-configuration screen
                 // CatalogScreen's own Add button does — see that screen's
-                // _ProductAction.
-                onPressed: () => context.push('/product/${product.id}', extra: product),
+                // _ProductAction. Disabled while out of stock (MA-37).
+                onPressed: inStock
+                    ? () => context.push('/product/${product.id}', extra: product)
+                    : null,
                 style: FilledButton.styleFrom(minimumSize: const Size(64, 32), padding: const EdgeInsets.symmetric(horizontal: 12)),
-                child: const Text('Add', style: TextStyle(fontSize: 13)),
+                child: Text(
+                  inStock
+                      ? 'Add'
+                      : product.stockState == StockState.outOfStock
+                          ? 'Sold out'
+                          : 'Soon',
+                  style: const TextStyle(fontSize: 13),
+                ),
               ),
             ],
           ),
@@ -1282,7 +1331,9 @@ class _ProductCardState extends State<_ProductCard> {
                   key: Key('${widget.keyPrefix}-subscription-toggle-${product.id}'),
                   value: subscribed,
                   materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  onChanged: _onSubscriptionToggled,
+                  // Can't start a subscription to something out of stock;
+                  // an existing one stays switchable (to manage it).
+                  onChanged: inStock || subscribed ? _onSubscriptionToggled : null,
                 ),
               ],
             ),

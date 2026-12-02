@@ -214,6 +214,8 @@ class _CartViewState extends State<_CartView> {
         messenger.showSnackBar(
           const SnackBar(content: Text('Some items need attention before you can order.')),
         );
+      case OutOfStock():
+        await _showOutOfStockDialog(context, failure);
       case CheckoutInProgress():
         messenger.showSnackBar(
           const SnackBar(content: Text('An order is already being placed…')),
@@ -223,6 +225,80 @@ class _CartViewState extends State<_CartView> {
         break;
       case Unexpected(:final message):
         messenger.showSnackBar(SnackBar(content: Text(message)));
+    }
+  }
+
+  /// MA-37 — lists each short product and offers to fix the cart in one
+  /// tap: sold-out lines are removed, the rest reduced to what's left
+  /// (spread across the product's lines in cart order).
+  Future<void> _showOutOfStockDialog(BuildContext context, OutOfStock failure) async {
+    final bloc = context.read<CartBloc>();
+    String nameOf(String productId) {
+      for (final view in bloc.state.items) {
+        if (view.lineItem.productId == productId) return view.product?.name ?? productId;
+      }
+      return productId;
+    }
+
+    final fix = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        key: const Key('cart-out-of-stock-dialog'),
+        title: const Text('Some items are out of stock'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final item in failure.items)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Text(
+                  item.available == 0
+                      ? '• ${nameOf(item.productId)}: sold out'
+                      : '• ${nameOf(item.productId)}: only ${item.available} left '
+                            '(you asked for ${item.requested})',
+                ),
+              ),
+            const SizedBox(height: 6),
+            const Text("You haven't been charged."),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Review cart'),
+          ),
+          FilledButton(
+            key: const Key('cart-out-of-stock-fix'),
+            style: FilledButton.styleFrom(minimumSize: const Size(0, 40)),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Update cart'),
+          ),
+        ],
+      ),
+    );
+    if (fix != true || !mounted) return;
+    // Read the cart again now: the CartRefreshRequested the bloc started
+    // on OutOfStock may have landed while the dialog was open. Quantities
+    // include any stepper edit still waiting on its debounce timer, which
+    // is cancelled when this write replaces it, so it can't overwrite the fix. The bloc
+    // runs the resulting writes one at a time, each on the latest cart.
+    final current = [
+      for (final view in bloc.state.items)
+        view.lineItem.copyWith(quantity: _quantityFor(view)),
+    ];
+    final shares = outOfStockShares(current, failure);
+    for (final line in current) {
+      final keep = shares[line.id];
+      if (keep == null || keep == line.quantity) continue;
+      if (keep == 0) {
+        // A still-pending timer for this line is left to fire: its write
+        // finds the line gone and only clears the unsent-edit flag.
+        bloc.add(ItemRemoveConfirmed(lineItemId: line.id));
+      } else {
+        _debounceTimers.remove(line.id)?.cancel();
+        bloc.add(QuantityWriteRequested(lineItemId: line.id, quantity: keep));
+      }
     }
   }
 
@@ -531,6 +607,9 @@ String _frequencyLine(Frequency frequency, String? startDate) {
 }
 
 String _lineErrorText(String reason) => switch (reason) {
+  _ when outOfStockAvailable(reason) == 0 => 'Sold out. Remove it to continue',
+  _ when outOfStockAvailable(reason) != null =>
+    'Only ${outOfStockAvailable(reason)} left. Reduce the quantity',
   'SLOT_MISSING' => 'Remove and add again to choose a delivery slot',
   'START_DATE_PAST' => 'Start date has passed. Remove and add again',
   'PRODUCT_UNAVAILABLE' => 'No longer available',
