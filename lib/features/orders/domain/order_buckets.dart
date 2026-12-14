@@ -113,7 +113,7 @@ DayTotal dayTotal(List<OrderEntry> entries, Map<String, Product?> products) {
   for (final e in entries) {
     switch (e) {
       case OrderedEntry(:final order):
-        if (!isAmountStruck(order) && !order.isCustomerCancelled) {
+        if (!isAmountStruck(order) && !order.isRefundCancelled) {
           paise += order.amountPaise;
         }
       case ScheduledEntry():

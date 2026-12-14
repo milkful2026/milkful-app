@@ -19,6 +19,15 @@ OrderSummary _customerCancelled({RefundState? refund, int amountPaise = 15500}) 
   refundState: refund,
 );
 
+OrderSummary _adminCancelled({RefundState? refund, int amountPaise = 15500}) => testOrder(
+  'ord_3',
+  deliveryDate: _today,
+  status: OrderStatus.cancelled,
+  failureReason: 'ADMIN_CANCELLED',
+  amountPaise: amountPaise,
+  refundState: refund,
+);
+
 void main() {
   group('MA-155 FR-7 OrderSummary.fromJson', () {
     Map<String, dynamic> json(Map<String, dynamic> extra) => {
@@ -94,6 +103,33 @@ void main() {
     test('day total leaves out a customer-cancelled order but counts a confirmed one', () {
       final total = dayTotal([
         OrderedEntry(_customerCancelled(refund: RefundState.refunded)),
+        OrderedEntry(testOrder('ord_2', deliveryDate: _today, amountPaise: 6500)),
+      ], const {});
+      expect(total.paise, 6500);
+    });
+  });
+
+  group('Cancelled from the admin portal (ADMIN_CANCELLED)', () {
+    test('reason text says Freshoza cancelled it, with the refund', () {
+      String text(RefundState? s) => reasonText('ADMIN_CANCELLED', _adminCancelled(refund: s));
+      expect(text(RefundState.refunded), 'This order was cancelled by Freshoza. ₹155.00 was refunded to your Wallet.');
+      expect(text(RefundState.pending), 'This order was cancelled by Freshoza. Your refund is in progress.');
+      expect(text(RefundState.notRequired), "This order was cancelled by Freshoza. You weren't charged.");
+      expect(reasonText('ADMIN_CANCELLED'), 'This order was cancelled by Freshoza.');
+    });
+
+    test('a charged order reads as refunded; an uncharged one as not charged', () {
+      expect(billCaption(_adminCancelled(refund: RefundState.refunded)), 'Refunded to Wallet');
+      expect(billCaption(_adminCancelled(refund: RefundState.pending)), 'Refund in progress');
+      expect(billCaption(_adminCancelled(refund: RefundState.notRequired)), 'Not charged');
+      expect(isAmountStruck(_adminCancelled(refund: RefundState.refunded)), isFalse);
+      expect(isAmountStruck(_adminCancelled(refund: RefundState.notRequired)), isTrue);
+    });
+
+    test('day total leaves it out either way', () {
+      final total = dayTotal([
+        OrderedEntry(_adminCancelled(refund: RefundState.refunded)),
+        OrderedEntry(_adminCancelled(refund: RefundState.notRequired)),
         OrderedEntry(testOrder('ord_2', deliveryDate: _today, amountPaise: 6500)),
       ], const {});
       expect(total.paise, 6500);
