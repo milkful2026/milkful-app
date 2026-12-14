@@ -49,6 +49,16 @@ class OrderSummary extends Equatable {
   bool get isCustomerCancelled =>
       status == OrderStatus.cancelled && failureReason == 'CUSTOMER_CANCELLED';
 
+  /// Cancelled by Freshoza from the admin portal. Charged and refunded,
+  /// unless the refund state says nothing was charged (`NOT_REQUIRED`).
+  bool get isAdminCancelled =>
+      status == OrderStatus.cancelled && failureReason == 'ADMIN_CANCELLED';
+
+  /// Cancelled after the order was charged, so the amount is (being)
+  /// refunded: every customer cancel, and an admin cancel of a charged order.
+  bool get isRefundCancelled =>
+      isCustomerCancelled || (isAdminCancelled && refundState != RefundState.notRequired);
+
   factory OrderSummary.fromJson(Map<String, dynamic> json) => OrderSummary(
     orderId: json['orderId'] as String,
     source: OrderSource.fromWire(json['source'] as String?),

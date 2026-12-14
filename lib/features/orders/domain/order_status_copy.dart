@@ -39,9 +39,10 @@ const scheduledChip = StatusChipSpec('Scheduled', ChipTone.primary, ChipIcon.cal
 /// subscription order closed past its charge deadline after a void
 /// (MA-143, `NEEDS_ATTENTION` + `CUTOFF_PASSED`). Any other
 /// `NEEDS_ATTENTION` (e.g. `SWEEP_EXHAUSTED`) may have been charged. A
-/// customer cancel (MA-155 FR-4) was charged and refunded, so it isn't.
+/// customer cancel (MA-155 FR-4) was charged and refunded, so it isn't;
+/// nor is an admin cancel of a charged order.
 bool isKnownNotCharged(OrderSummary order) => switch (order.status.wire) {
-  'CANCELLED' => !order.isCustomerCancelled,
+  'CANCELLED' => !order.isRefundCancelled,
   'PAYMENT_FAILED' => true,
   'NEEDS_ATTENTION' => order.failureReason == 'CUTOFF_PASSED',
   _ => false,
@@ -70,7 +71,7 @@ bool showsReason(OrderStatus status) => const {
 /// `SWEEP_EXHAUSTED` the charge may be unknown, so the copy only promises
 /// no double charge (matching MA-144's CHECKOUT_NEEDS_ATTENTION).
 /// `CUSTOMER_CANCELLED` (MA-155 FR-4) reads the amount and refund state from
-/// [order].
+/// [order]; so does `ADMIN_CANCELLED` (cancelled from the admin portal).
 String reasonText(String? failureReason, [OrderSummary? order]) => switch (failureReason) {
   'CUSTOMER_CANCELLED' => switch (order?.refundState) {
     RefundState.refunded =>
@@ -78,6 +79,14 @@ String reasonText(String? failureReason, [OrderSummary? order]) => switch (failu
           '${formatPaise(order!.amountPaise, alwaysDecimals: true)} was refunded to your Wallet.',
     RefundState.pending => 'You cancelled this order. Your refund is in progress.',
     _ => 'You cancelled this order.',
+  },
+  'ADMIN_CANCELLED' => switch (order?.refundState) {
+    RefundState.refunded =>
+      'This order was cancelled by Freshoza. '
+          '${formatPaise(order!.amountPaise, alwaysDecimals: true)} was refunded to your Wallet.',
+    RefundState.pending => 'This order was cancelled by Freshoza. Your refund is in progress.',
+    RefundState.notRequired => "This order was cancelled by Freshoza. You weren't charged.",
+    _ => 'This order was cancelled by Freshoza.',
   },
   'INSUFFICIENT_BALANCE' => "Your wallet didn't have enough balance for this order.",
   'WALLET_NOT_ACTIVE' => "Your wallet wasn't active when this order was placed.",
@@ -93,8 +102,9 @@ String reasonText(String? failureReason, [OrderSummary? order]) => switch (failu
 
 /// FR-5 caption under Grand Total. A customer cancel with nothing refunded
 /// (₹0, or no debit found) gets none: it must not imply money came back.
+/// An admin cancel of a charged order reads the same way.
 String? billCaption(OrderSummary order) {
-  if (order.isCustomerCancelled) {
+  if (order.isRefundCancelled) {
     return switch (order.refundState) {
       RefundState.refunded => 'Refunded to Wallet',
       RefundState.pending => 'Refund in progress',
