@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../core/utils/money.dart';
 import '../../../catalog/models/product.dart';
 import '../../domain/order_status_copy.dart';
+import '../../models/order_summary.dart';
 import 'product_thumb.dart';
 import 'status_chip.dart';
 
@@ -151,12 +153,17 @@ class DetailItemRow extends StatelessWidget {
     required this.quantity,
     required this.product,
     this.fromSubscription = false,
+    this.priceLine,
   });
 
   final String name;
   final int quantity;
   final Product? product;
   final bool fromSubscription;
+
+  /// What this item cost when ordered, from the order's bill. Null when
+  /// the order has no bill (older orders): no price is shown then.
+  final OrderBillLine? priceLine;
 
   @override
   Widget build(BuildContext context) {
@@ -179,11 +186,63 @@ class DetailItemRow extends StatelessWidget {
                   unit == null ? 'Quantity: $quantity' : '$quantity × $unit',
                   style: theme.textTheme.bodyMedium,
                 ),
+                if (priceLine != null)
+                  Text(
+                    '${formatPaise(priceLine!.unitPricePaise, alwaysDecimals: true)} each',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
               ],
             ),
           ),
+          if (priceLine != null) ...[
+            const SizedBox(width: 8),
+            Text(
+              formatPaise(priceLine!.taxablePaise, alwaysDecimals: true),
+              style: theme.textTheme.titleSmall,
+            ),
+          ],
         ],
       ),
+    );
+  }
+}
+
+/// MA-161 FR-2 — the bill's parts above the Grand Total: Item Total,
+/// Delivery Fee, Taxes, and Discount when there is one.
+class BillBreakdown extends StatelessWidget {
+  const BillBreakdown({super.key, required this.bill});
+
+  final OrderBill bill;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    Widget row(String label, String amount, Key key) => Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        children: [
+          Expanded(child: Text(label, style: theme.textTheme.bodyMedium)),
+          Text(amount, key: key, style: theme.textTheme.bodyMedium),
+        ],
+      ),
+    );
+    String money(int paise) => formatPaise(paise, alwaysDecimals: true);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        row('Item Total', money(bill.itemTotalPaise), const Key('orderDetail.bill.itemTotal')),
+        row(
+          'Delivery Fee',
+          money(bill.deliveryFeePaise),
+          const Key('orderDetail.bill.deliveryFee'),
+        ),
+        row('Taxes', money(bill.taxPaise), const Key('orderDetail.bill.tax')),
+        if (bill.discountPaise > 0)
+          row('Discount', '-${money(bill.discountPaise)}', const Key('orderDetail.bill.discount')),
+        const Divider(height: 16),
+      ],
     );
   }
 }

@@ -11,6 +11,7 @@ import 'package:milkful_app/features/orders/data/order_repository.dart';
 import 'package:milkful_app/features/orders/models/order_summary.dart';
 import 'package:milkful_app/features/orders/models/orders_page.dart';
 import 'package:milkful_app/features/orders/presentation/my_orders_screen.dart';
+import 'package:milkful_app/features/orders/presentation/widgets/product_thumb.dart';
 import 'package:milkful_app/features/subscriptions/data/subscription_repository.dart';
 import 'package:milkful_app/features/subscriptions/models/schedule.dart';
 import 'package:milkful_app/features/subscriptions/models/subscription_status.dart';
@@ -179,6 +180,42 @@ void main() {
     await tester.tap(find.byKey(const Key('orders.row.scheduled.sub_1')));
     await tester.pumpAndSettle();
     expect(pushed.last, '/orders/scheduled/sub_1');
+  });
+
+  testWidgets('a multi-item order shows one basket icon with the item count', (tester) async {
+    orders.pages = {
+      null: OrdersPage(
+        items: [
+          testOrder(
+            'ord_multi',
+            deliveryDate: _d(1),
+            items: const [
+              OrderItem(productId: 'spinach', quantity: 1),
+              OrderItem(productId: 'eggs', quantity: 2),
+              OrderItem(productId: 'cow-milk', quantity: 1),
+            ],
+          ),
+          testOrder('ord_single', deliveryDate: _d(1)),
+        ],
+      ),
+    };
+    await pump(tester);
+
+    final multiRow = find.byKey(const Key('orders.row.ord_multi'));
+    final icon = find.descendant(
+      of: multiRow,
+      matching: find.byKey(const Key('orders.row.multiItemIcon')),
+    );
+    expect(icon, findsOneWidget);
+    expect(find.descendant(of: icon, matching: find.text('3')), findsOneWidget);
+    expect(find.descendant(of: multiRow, matching: find.byType(ProductThumb)), findsNothing);
+
+    final singleRow = find.byKey(const Key('orders.row.ord_single'));
+    expect(
+      find.descendant(of: singleRow, matching: find.byKey(const Key('orders.row.multiItemIcon'))),
+      findsNothing,
+    );
+    expect(find.descendant(of: singleRow, matching: find.byType(ProductThumb)), findsOneWidget);
   });
 
   testWidgets('empty states when every source loaded; Browse products → /catalog', (tester) async {
