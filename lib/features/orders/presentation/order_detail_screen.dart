@@ -21,6 +21,19 @@ import 'widgets/product_thumb.dart';
 /// MA-146 — `/orders/:orderId`: the subset of `order_details_inr` that real
 /// data backs today, plus Reorder and Support (MA-152) and Cancel order
 /// (MA-155). No invoice or feedback (MA-38 / MA-28).
+/// The order's bill when it can be shown: present and adding up to the
+/// amount charged. Otherwise null, and the card shows only the Grand Total
+/// (MA-161 FR-2: never inconsistent numbers).
+OrderBill? usableBill(OrderSummary order) {
+  final bill = order.bill;
+  if (bill == null || order.amountPaise == 0) return null;
+  if (!bill.addsUpTo(order.amountPaise)) {
+    debugPrint('Order ${order.orderId}: bill does not add up to amountPaise; hiding breakdown');
+    return null;
+  }
+  return bill;
+}
+
 class OrderDetailScreen extends StatelessWidget {
   const OrderDetailScreen({super.key, required this.orderId, this.clock});
 
@@ -165,20 +178,27 @@ class OrderDetailScreen extends StatelessWidget {
                               quantity: order.items[i].quantity,
                               product: products[order.items[i].productId],
                               fromSubscription: order.source == OrderSource.subscription,
+                              priceLine: usableBill(order)?.lineFor(order.items[i].productId),
                             ),
                         ],
                       ),
                     ),
                     DetailCard(
                       title: 'Bill Details',
-                      child: BillRow(
-                        label: 'Grand Total',
-                        // A pre-pricing failure (MA-132) has no real amount.
-                        amount: order.amountPaise == 0
-                            ? '—'
-                            : formatPaise(order.amountPaise, alwaysDecimals: true),
-                        struck: order.amountPaise != 0 && isAmountStruck(order),
-                        caption: order.amountPaise == 0 ? null : billCaption(order),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (usableBill(order) case final bill?) BillBreakdown(bill: bill),
+                          BillRow(
+                            label: 'Grand Total',
+                            // A pre-pricing failure (MA-132) has no real amount.
+                            amount: order.amountPaise == 0
+                                ? '—'
+                                : formatPaise(order.amountPaise, alwaysDecimals: true),
+                            struck: order.amountPaise != 0 && isAmountStruck(order),
+                            caption: order.amountPaise == 0 ? null : billCaption(order),
+                          ),
+                        ],
                       ),
                     ),
                     DetailCard(

@@ -178,6 +178,80 @@ void main() {
       }
     });
 
+    // spinach 2 × ₹25 + eggs 1 × ₹80 = ₹130; ₹20 delivery; ₹6.50 tax.
+    const bill = OrderBill(
+      itemTotalPaise: 13000,
+      deliveryFeePaise: 2000,
+      taxPaise: 650,
+      grandTotalPaise: 15650,
+      lines: [
+        OrderBillLine(
+          productId: 'spinach',
+          quantity: 2,
+          unitPricePaise: 2500,
+          taxablePaise: 5000,
+          taxPaise: 250,
+        ),
+        OrderBillLine(
+          productId: 'eggs',
+          quantity: 1,
+          unitPricePaise: 8000,
+          taxablePaise: 8000,
+          taxPaise: 400,
+        ),
+      ],
+    );
+
+    testWidgets("an order with a bill shows the price breakdown and each item's price", (
+      tester,
+    ) async {
+      orders.byId['ord_bill'] = testOrder(
+        'ord_bill',
+        deliveryDate: DateTime(2026, 10, 3),
+        amountPaise: 15650,
+        items: const [
+          OrderItem(productId: 'spinach', quantity: 2),
+          OrderItem(productId: 'eggs', quantity: 1),
+        ],
+        bill: bill,
+      );
+      await pump(tester, '/orders/ord_bill');
+
+      String text(String key) => tester.widget<Text>(find.byKey(Key(key))).data!;
+      expect(text('orderDetail.bill.itemTotal'), '₹130.00');
+      expect(text('orderDetail.bill.deliveryFee'), '₹20.00');
+      expect(text('orderDetail.bill.tax'), '₹6.50');
+      expect(find.byKey(const Key('orderDetail.bill.discount')), findsNothing);
+      expect(text('orderDetail.grandTotal'), '₹156.50');
+      // Each item: its unit price and its line price before tax.
+      expect(find.text('₹25.00 each'), findsOneWidget);
+      expect(find.text('₹50.00'), findsOneWidget);
+      expect(find.text('₹80.00 each'), findsOneWidget);
+      expect(find.text('₹80.00'), findsOneWidget);
+    });
+
+    testWidgets('a bill that does not add up shows only the Grand Total', (tester) async {
+      orders.byId['ord_bad_bill'] = testOrder(
+        'ord_bad_bill',
+        deliveryDate: DateTime(2026, 10, 3),
+        amountPaise: 99900,
+        bill: bill,
+      );
+      await pump(tester, '/orders/ord_bad_bill');
+
+      expect(find.byKey(const Key('orderDetail.bill.itemTotal')), findsNothing);
+      expect(find.textContaining(' each'), findsNothing);
+      expect(find.text('₹999.00'), findsOneWidget);
+    });
+
+    testWidgets('an older order without a bill shows only the Grand Total', (tester) async {
+      orders.byId['ord_old'] = testOrder('ord_old', deliveryDate: DateTime(2026, 10, 3));
+      await pump(tester, '/orders/ord_old');
+
+      expect(find.byKey(const Key('orderDetail.bill.itemTotal')), findsNothing);
+      expect(find.text('Grand Total'), findsOneWidget);
+    });
+
     /// A loaded two-line order (spinach x2, eggs x1) — MA-152's fixture.
     Future<void> pumpTwoLineOrder(WidgetTester tester) async {
       orders.byId['ord_3f9a2c1b77'] = testOrder(

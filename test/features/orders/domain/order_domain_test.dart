@@ -34,6 +34,68 @@ Product _product(double price) => Product(
 );
 
 void main() {
+  group('OrderBill', () {
+    Map<String, dynamic> orderJson(Object? bill) => {
+      'orderId': 'ord_1',
+      'source': 'CHECKOUT',
+      'items': [
+        {'productId': 'malai-paneer', 'quantity': 1},
+      ],
+      'amountPaise': 16175,
+      'deliveryDate': '2026-12-31',
+      'status': 'CONFIRMED',
+      'bill': bill,
+    };
+
+    test('parses the bill and its lines', () {
+      final order = OrderSummary.fromJson(
+        orderJson({
+          'itemTotalPaise': 13500,
+          'deliveryFeePaise': 2000,
+          'taxPaise': 675,
+          'discountPaise': 0,
+          'grandTotalPaise': 16175,
+          'lines': [
+            {
+              'productId': 'malai-paneer',
+              'quantity': 1,
+              'unitPricePaise': 9000,
+              'taxablePaise': 9000,
+              'taxRatePercent': 5.0,
+              'taxPaise': 450,
+              'totalPaise': 9450,
+            },
+            {'productId': 'broken'},
+          ],
+        }),
+      );
+
+      final bill = order.bill!;
+      expect(bill.itemTotalPaise, 13500);
+      expect(bill.addsUpTo(order.amountPaise), isTrue);
+      expect(bill.lines, hasLength(1), reason: 'a malformed line is skipped');
+      expect(bill.lineFor('malai-paneer')!.unitPricePaise, 9000);
+      expect(bill.lineFor('set-curd'), isNull);
+    });
+
+    test('a missing or incomplete bill is null, never a throw', () {
+      expect(OrderSummary.fromJson(orderJson(null)).bill, isNull);
+      expect(OrderSummary.fromJson(orderJson('nope')).bill, isNull);
+      expect(OrderSummary.fromJson(orderJson({'itemTotalPaise': 1})).bill, isNull);
+    });
+
+    test('addsUpTo is false when the parts disagree with the charge', () {
+      const bill = OrderBill(
+        itemTotalPaise: 13500,
+        deliveryFeePaise: 2000,
+        taxPaise: 675,
+        grandTotalPaise: 16175,
+      );
+      expect(bill.addsUpTo(16175), isTrue);
+      expect(bill.addsUpTo(16000), isFalse);
+    });
+  });
+
   group('bucketOrders', () {
     test('splits by delivery date against today, for every status', () {
       final orders = [

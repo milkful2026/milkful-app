@@ -88,6 +88,7 @@ OrderSummary testOrder(
   DateTime? cancellableUntil,
   CancelReason? cancelReason,
   RefundState? refundState,
+  OrderBill? bill,
 }) => OrderSummary(
   orderId: id,
   source: source,
@@ -101,4 +102,5 @@ OrderSummary testOrder(
   cancellableUntil: cancellableUntil,
   cancelReason: cancelReason,
   refundState: refundState,
+  bill: bill,
 );

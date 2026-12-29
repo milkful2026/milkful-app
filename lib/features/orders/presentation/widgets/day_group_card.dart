@@ -178,42 +178,74 @@ String _summary(List<String> ids, Map<String, Product?> products, {required bool
   return scheduled ? '$base (Subscription)' : base;
 }
 
+/// The row's leading image: the product's own picture for a one-item
+/// order, and for several items a single basket with an item-count badge
+/// (overlapping product thumbnails read as a duplicated icon).
 class _Thumbs extends StatelessWidget {
   const _Thumbs({required this.productIds, required this.products});
 
   final List<String> productIds;
   final Map<String, Product?> products;
 
+  static const _size = 40.0;
+
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final shown = productIds.take(2).toList();
-    final extra = productIds.length - shown.length;
-    const size = 40.0;
-    final count = shown.length + (extra > 0 ? 1 : 0);
-    return SizedBox(
-      width: count == 0 ? size : size + (count - 1) * 26,
-      height: size,
-      child: Stack(
-        children: [
-          for (var i = 0; i < shown.length; i++)
-            Positioned(
-              left: i * 26,
-              child: ProductThumb(product: products[shown[i]], size: size, circle: true),
+    if (productIds.length <= 1) {
+      return ProductThumb(
+        product: productIds.isEmpty ? null : products[productIds.first],
+        size: _size,
+        circle: true,
+      );
+    }
+    final scheme = Theme.of(context).colorScheme;
+    final count = productIds.length;
+    return Semantics(
+      label: '$count items',
+      excludeSemantics: true,
+      child: SizedBox(
+        key: const Key('orders.row.multiItemIcon'),
+        width: _size,
+        height: _size,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Container(
+              width: _size,
+              height: _size,
+              decoration: BoxDecoration(color: scheme.primaryContainer, shape: BoxShape.circle),
+              alignment: Alignment.center,
+              child: Icon(
+                Icons.shopping_basket_outlined,
+                size: _size * 0.5,
+                color: scheme.onPrimaryContainer,
+              ),
             ),
-          if (extra > 0)
             Positioned(
-              left: shown.length * 26,
-              child: CircleAvatar(
-                radius: size / 2,
-                backgroundColor: theme.colorScheme.primary,
+              right: -4,
+              top: -4,
+              child: Container(
+                constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                decoration: BoxDecoration(
+                  color: scheme.primary,
+                  borderRadius: BorderRadius.circular(9),
+                  border: Border.all(color: scheme.surface, width: 1.5),
+                ),
+                alignment: Alignment.center,
                 child: Text(
-                  '+$extra',
-                  style: theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.onPrimary),
+                  count > 99 ? '99+' : '$count',
+                  style: TextStyle(
+                    color: scheme.onPrimary,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    height: 1.1,
+                  ),
                 ),
               ),
             ),
-        ],
+          ],
+        ),
       ),
     );
   }
